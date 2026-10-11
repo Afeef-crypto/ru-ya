@@ -40,9 +40,12 @@ class EvidenceItem(BaseModel):
     citation_id: str | None = None
     cite_key: str | None = None
     excerpt: str
+    gloss_en: str | None = None
+    relevance_note: str | None = None
     reliability_tier: int | None = None
     hadith_grade: str | None = None
     author: str | None = None
+    title: str | None = None
     source_scope: Literal["curated", "user"] = "curated"
     pending_scholar_review: bool = True
     volume: str | None = None

@@ -2,6 +2,9 @@
 
 import { FormEvent, use, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { SiteHeader } from "@/components/SiteHeader";
+import { SiteFooter } from "@/components/SiteFooter";
+import { FlowSteps } from "@/components/FlowSteps";
 import { answerFollowUps, getSession } from "@/lib/api";
 import type { FollowUpQuestion, SessionSnapshot } from "@/lib/api-types";
 
@@ -51,34 +54,47 @@ export default function FollowUpsPage({
   const questions: FollowUpQuestion[] = session?.pending_follow_ups ?? [];
 
   return (
-    <main>
-      <h1>Follow-up</h1>
-      <p className="lead">
-        Round {(session?.follow_up_round ?? 0) + 1} of{" "}
-        {session?.max_follow_up_rounds ?? 3}. Answer only what is asked.
-      </p>
-      <form className="panel" onSubmit={onSubmit}>
-        {questions.map((q) => (
-          <div key={q.slot}>
-            <label>{session?.language === "ar" ? q.prompt_ar : q.prompt_en}</label>
-            <input
-              type="text"
-              value={answers[q.slot] ?? ""}
-              onChange={(e) =>
-                setAnswers({ ...answers, [q.slot]: e.target.value })
-              }
-              required
-            />
+    <div className="page-shell">
+      <SiteHeader />
+      <main className="page-main">
+        <FlowSteps current="clarify" />
+        <header className="page-intro">
+          <p className="eyebrow">
+            Step 3 · Clarify · Round {(session?.follow_up_round ?? 0) + 1} of{" "}
+            {session?.max_follow_up_rounds ?? 3}
+          </p>
+          <h1>A few details more</h1>
+          <p className="lead">
+            Answer only what is asked. These slots help the retrieval avoid guessing.
+          </p>
+        </header>
+
+        <form className="intake-form" onSubmit={onSubmit}>
+          {questions.map((q) => (
+            <fieldset key={q.slot}>
+              <legend>{q.prompt_en}</legend>
+              <input
+                type="text"
+                value={answers[q.slot] ?? ""}
+                onChange={(e) =>
+                  setAnswers({ ...answers, [q.slot]: e.target.value })
+                }
+                required
+              />
+            </fieldset>
+          ))}
+          {!questions.length ? (
+            <p className="muted">No pending questions — continue to the reading.</p>
+          ) : null}
+          <div className="row page-actions">
+            <button type="submit" className="btn-primary" disabled={busy}>
+              {busy ? "Saving…" : "Continue to reading"}
+            </button>
           </div>
-        ))}
-        {!questions.length ? (
-          <p className="muted">No pending questions. Continue to conclusion.</p>
-        ) : null}
-        <button type="submit" disabled={busy}>
-          {busy ? "Saving…" : "Submit answers"}
-        </button>
-      </form>
-      {error ? <p className="error">{error}</p> : null}
-    </main>
+        </form>
+        {error ? <p className="error">{error}</p> : null}
+      </main>
+      <SiteFooter />
+    </div>
   );
 }

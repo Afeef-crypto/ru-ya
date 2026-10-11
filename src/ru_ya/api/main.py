@@ -4,8 +4,10 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from ru_ya import __version__
+from ru_ya.api.routes_ingest import router as ingest_router
 from ru_ya.api.routes_sessions import router as sessions_router
 from ru_ya.api.routes_sources import router as sources_router
+from ru_ya.api.routes_stt import router as stt_router
 
 app = FastAPI(
     title="Ru-ya API",
@@ -26,8 +28,11 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.include_router(sessions_router, prefix="/api/v1")
-app.include_router(sources_router, prefix="/api/v1")
+API_PREFIX = "/api/v1"
+app.include_router(sessions_router, prefix=API_PREFIX)
+app.include_router(sources_router, prefix=API_PREFIX)
+app.include_router(ingest_router, prefix=API_PREFIX)
+app.include_router(stt_router, prefix=API_PREFIX)
 
 
 @app.get("/health")

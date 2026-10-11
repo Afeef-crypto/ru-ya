@@ -13,6 +13,7 @@ from ru_ya.models.dream import DreamGraph
 from ru_ya.models.retrieval import MergedHit, RetrievalResult
 from ru_ya.retrieve.merge import merge_hits, tier_boost
 from ru_ya.retrieve.pageindex_nav import navigate_tree
+from ru_ya.retrieve.query_variants import build_query_variants
 
 
 @dataclass
@@ -87,10 +88,17 @@ class HybridRetriever:
         beta: float = 0.30,
         gamma: float = 0.15,
         delta: float = 0.10,
+        prefer_pg: bool = True,
     ) -> None:
+        from ru_ya.config import get_settings
+
         self.embedder = embedder or HashEmbeddingClient()
-        self.corpus = corpus or InMemoryCorpus.from_seed(self.embedder)
         self.weights = {"alpha": alpha, "beta": beta, "gamma": gamma, "delta": delta}
+        self.use_pg = prefer_pg and bool(get_settings().database_url)
+        # In-memory corpus is only a fallback for offline/tests when PG is unavailable.
+        self.corpus = corpus
+        if not self.use_pg:
+            self.corpus = corpus or InMemoryCorpus.from_seed(self.embedder)
 
     def retrieve(
         self,
@@ -99,39 +107,75 @@ class HybridRetriever:
         owner_user_id: str | None = None,
         user_pref_boost: bool = False,
         top_k: int = 12,
+        narrative: str | None = None,
     ) -> RetrievalResult:
-        queries = self._build_queries(graph)
+        queries = build_query_variants(graph, narrative=narrative)
         raw_hits: list[MergedHit] = []
-        for q in queries:
-            raw_hits.extend(self._vector_search(q, owner_user_id=owner_user_id, user_pref_boost=user_pref_boost))
-            raw_hits.extend(self._pageindex_search(q))
+        if self.use_pg:
+            from ru_ya.retrieve.pg_search import pg_keyword_search, pg_vector_search
+
+            # Cap query fan-out — dream narrative + symbols matter most.
+            for q in queries[:10]:
+                raw_hits.extend(pg_vector_search(q, embedder=self.embedder, limit=6))
+                # Keyword pass for Arabic/English symbol strings
+                if len(q) <= 48:
+                    raw_hits.extend(pg_keyword_search(q, limit=5))
+
+            # Hard keyword boost for parsed symbols (hash embeddings are weak cross-lingually)
+            symbol_kw = {
+                "house": ["بيت", "منزل", "دار", "house"],
+                "snake": ["حية", "ثعبان", "snake"],
+                "water": ["ماء", "نهر", "بحر", "water"],
+                "marriage": ["زواج", "نكاح", "زوجة", "زوج"],
+                "family": ["أهل", "أسرة", "family"],
+                "child": ["ولد", "طفل", "ابن", "بنت"],
+                "death": ["موت", "ميت", "قبر"],
+                "travel": ["سفر"],
+                "gold": ["ذهب"],
+                "money": ["مال", "دراهم"],
+                "fire": ["نار", "fire"],
+                "tree": ["شجرة", "tree"],
+                "bird": ["طائر", "عصفور"],
+            }
+            for sym in graph.symbols:
+                for kw in symbol_kw.get(sym, [sym]):
+                    for hit in pg_keyword_search(kw, limit=5):
+                        # Prefer symbol-matched passages in merge
+                        hit.semantic = max(hit.semantic, 0.78)
+                        hit.metadata = {
+                            **(hit.metadata or {}),
+                            "matched_symbol": sym,
+                            "matched_kw": kw,
+                        }
+                        raw_hits.append(hit)
+        else:
+            assert self.corpus is not None
+            for q in queries:
+                raw_hits.extend(
+                    self._vector_search(
+                        q, owner_user_id=owner_user_id, user_pref_boost=user_pref_boost
+                    )
+                )
+                raw_hits.extend(self._pageindex_search(q))
+
+        # Drop leftover seed fixtures if any slipped through
+        raw_hits = [
+            h
+            for h in raw_hits
+            if "seed —" not in str((h.metadata or {}).get("document_title", "")).lower()
+            and "fixture" not in str(h.cite_key or "").lower()
+        ]
 
         merged = merge_hits(raw_hits, weights=self.weights, top_k=top_k)
         return RetrievalResult(
             queries=queries,
             hits=merged,
-            filters={"owner_user_id": owner_user_id, "weights": self.weights},
+            filters={
+                "owner_user_id": owner_user_id,
+                "weights": self.weights,
+                "backend": "pg" if self.use_pg else "memory",
+            },
         )
-
-    def _build_queries(self, graph: DreamGraph) -> list[str]:
-        queries = ["رؤيا حلم حديث النفس أدب الرؤيا", "ru'ya hulm hadith al-nafs dream adab"]
-        for symbol in graph.symbols:
-            queries.append(symbol)
-            queries.append(f"تفسير {symbol}")
-        for action in graph.actions:
-            queries.append(action)
-        if graph.setting.day_night:
-            queries.append(graph.setting.day_night)
-        if graph.setting.indoor_outdoor:
-            queries.append(graph.setting.indoor_outdoor)
-        # Dedupe preserve order
-        seen: set[str] = set()
-        out: list[str] = []
-        for q in queries:
-            if q not in seen:
-                seen.add(q)
-                out.append(q)
-        return out
 
     def _vector_search(
         self,

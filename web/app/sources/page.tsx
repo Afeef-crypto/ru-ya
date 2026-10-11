@@ -1,6 +1,9 @@
 "use client";
 
 import { FormEvent, useState } from "react";
+import Link from "next/link";
+import { SiteHeader } from "@/components/SiteHeader";
+import { SiteFooter } from "@/components/SiteFooter";
 import { API_BASE } from "@/lib/api-types";
 
 export default function SourcesPage() {
@@ -20,7 +23,9 @@ export default function SourcesPage() {
       });
       if (!res.ok) throw new Error(await res.text());
       const json = await res.json();
-      setStatus(`Uploaded: ${json.filename} (${json.status}, ${json.chunk_count} chunks)`);
+      setStatus(
+        `Uploaded: ${json.filename} (${json.status}, ${json.chunk_count} chunks)`,
+      );
       form.reset();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Upload failed");
@@ -28,29 +33,47 @@ export default function SourcesPage() {
   }
 
   return (
-    <main>
-      <h1>Private sources</h1>
-      <p className="lead">
-        TXT uploads stay scoped to your user id and never enter the curated index.
-        They are labeled user-provided and cannot outrank tier-1 taxonomy hadith.
-      </p>
-      <form className="panel" onSubmit={onUpload}>
-        <label>Owner user id</label>
-        <input type="text" name="owner_user_id" defaultValue="anonymous" />
-        <label>Authority preference</label>
-        <select name="authority_preference" defaultValue="informational">
-          <option value="informational">informational</option>
-          <option value="preferred_overlay">preferred_overlay</option>
-        </select>
-        <label>File (.txt)</label>
-        <input type="file" name="file" accept=".txt,text/plain" required />
-        <button type="submit">Upload</button>
-      </form>
-      {status ? <p className="muted">{status}</p> : null}
-      {error ? <p className="error">{error}</p> : null}
-      <p>
-        <a href="/">← Back</a>
-      </p>
-    </main>
+    <div className="page-shell">
+      <SiteHeader />
+      <main className="page-main">
+        <header className="page-intro">
+          <p className="eyebrow">Optional</p>
+          <h1>Private sources</h1>
+          <p className="lead">
+            TXT uploads stay scoped to your user id and never enter the curated index.
+            They cannot outrank tier‑1 taxonomy hadith.
+          </p>
+        </header>
+
+        <form className="intake-form" onSubmit={onUpload}>
+          <fieldset>
+            <legend>Owner user id</legend>
+            <input type="text" name="owner_user_id" defaultValue="anonymous" />
+          </fieldset>
+          <fieldset>
+            <legend>Authority preference</legend>
+            <select name="authority_preference" defaultValue="informational">
+              <option value="informational">Informational (cannot outrank curated)</option>
+              <option value="preferred_overlay">Preferred overlay (still below tier‑1)</option>
+            </select>
+          </fieldset>
+          <fieldset>
+            <legend>Text file</legend>
+            <input type="file" name="file" accept=".txt,text/plain" required />
+          </fieldset>
+          <div className="row page-actions">
+            <button type="submit" className="btn-primary">
+              Upload
+            </button>
+            <Link href="/begin" className="btn-ghost">
+              Back to begin
+            </Link>
+          </div>
+        </form>
+        {status ? <p className="muted">{status}</p> : null}
+        {error ? <p className="error">{error}</p> : null}
+      </main>
+      <SiteFooter />
+    </div>
   );
 }

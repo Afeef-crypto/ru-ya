@@ -36,6 +36,33 @@ set NEXT_PUBLIC_API_BASE=http://localhost:8000/api/v1
 npm run dev
 ```
 
+## Ingest curated PDFs
+
+```bash
+# Dry-run extract (text layer; OCR if installed)
+python scripts/ingest_pdf.py path\to\book.pdf --dry-run --max-pages 10
+
+# Write into Supabase (embeddings: hash|bge-m3|api via RUYA_EMBEDDING_BACKEND)
+python scripts/ingest_pdf.py path\to\book.pdf --tier 1 --author "al-Bukhari" --tags "taxonomy,ta'bir"
+
+# Batch corpus folder
+python scripts/ingest_corpus.py --max-pages 20 --limit 3
+```
+
+OCR for scanned Arabic books (optional extras):
+
+```bash
+pip install -e ".[ocr]"
+# Also install system Tesseract with ara+eng and Poppler for pdf2image
+```
+
+Local multilingual embeddings:
+
+```bash
+pip install -e ".[embeddings]"
+# set RUYA_EMBEDDING_BACKEND=bge-m3
+```
+
 ## Fixture dream (offline)
 
 ```bash
@@ -46,4 +73,4 @@ pytest -q
 
 ## Stack (locked)
 
-Next.js · FastAPI · PostgreSQL 16 + pgvector · Redis · bge-m3 · PageIndex · OpenRouter (OpenAI-compatible) LLM (wired later; skeleton uses deterministic local stubs).
+Next.js · FastAPI · PostgreSQL + pgvector · Redis · bge-m3 · PageIndex · OpenRouter · PDF OCR ingest.

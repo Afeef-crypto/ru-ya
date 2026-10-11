@@ -68,11 +68,15 @@ export interface ConclusionPayload {
     citation_id?: string | null;
     cite_key?: string | null;
     excerpt: string;
+    gloss_en?: string | null;
+    relevance_note?: string | null;
     reliability_tier?: number | null;
     hadith_grade?: string | null;
     author?: string | null;
+    title?: string | null;
     source_scope: "curated" | "user";
     pending_scholar_review: boolean;
+    page?: string | null;
   }[];
   abstained: boolean;
   guardrail_flags: string[];

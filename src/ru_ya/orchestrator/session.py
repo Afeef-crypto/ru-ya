@@ -120,6 +120,7 @@ class SessionOrchestrator:
             return self._snapshot(record)
 
         record.narrative = body.narrative
+        record.accumulated_facts["narrative"] = body.narrative
         record.state = SessionState.DREAM_SUBMITTED
         self._add_turn(record, "user", "dream", {"narrative": body.narrative})
         graph = parse_dream_narrative(
@@ -186,7 +187,9 @@ class SessionOrchestrator:
         record.state = SessionState.RETRIEVING
         yield {"event": "retrieving", "data": {}}
         retrieval = self.retriever.retrieve(
-            graph, owner_user_id=record.owner_user_id
+            graph,
+            owner_user_id=record.owner_user_id,
+            narrative=record.narrative,
         )
 
         record.state = SessionState.VERIFYING
@@ -202,6 +205,7 @@ class SessionOrchestrator:
             accumulated_facts=record.accumulated_facts,
             confidence_ceiling=guard.confidence_ceiling,
             language=record.language,
+            narrative=record.narrative,
         )
         conclusion.guardrail_flags = list(
             dict.fromkeys([*conclusion.guardrail_flags, *guard.sensitive_flags])

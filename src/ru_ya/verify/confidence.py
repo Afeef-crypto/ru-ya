@@ -52,14 +52,43 @@ def score_confidence(
     return Confidence(score=score, breakdown=breakdown)
 
 
+_SYMBOL_AR = {
+    "snake": ("حية", "ثعبان"),
+    "water": ("ماء", "نهر", "بحر"),
+    "fire": ("نار",),
+    "tree": ("شجرة",),
+    "bird": ("طائر", "عصفور"),
+    "house": ("بيت", "منزل", "دار"),
+    "marriage": ("زواج", "نكاح", "زوجة", "زوج"),
+    "family": ("أهل", "أسرة"),
+    "child": ("ولد", "طفل", "ابن", "بنت"),
+    "death": ("موت", "ميت", "قبر"),
+    "travel": ("سفر",),
+    "gold": ("ذهب",),
+    "money": ("مال", "دراهم"),
+}
+
+
+def _hit_mentions(key: str, blob: str, original: str) -> bool:
+    if key.lower() in blob:
+        return True
+    return any(m in original for m in _SYMBOL_AR.get(key, ()))
+
+
 def _evidence_coverage(graph: DreamGraph, retrieval: RetrievalResult) -> float:
+    """Score how often retrieved *text* actually mentions dream symbols — not query labels."""
     keys = list(graph.symbols) + list(graph.actions[:3])
+    if not retrieval.hits:
+        return 0.0
     if not keys:
-        return 0.4 if retrieval.hits else 0.0
+        # No parsed symbols: keep confidence modest even if hits exist
+        return 0.25
     found = 0
-    blob = " ".join(h.text_original.lower() for h in retrieval.hits)
+    originals = [h.text_original for h in retrieval.hits]
+    blob = " ".join(o.lower() for o in originals)
+    joined = "\n".join(originals)
     for key in keys:
-        if key.lower() in blob or any(key in (h.query or "") for h in retrieval.hits):
+        if _hit_mentions(key, blob, joined):
             found += 1
     return found / len(keys)
 

@@ -4,6 +4,20 @@ from typing import Any
 
 from ru_ya.models.dream import DreamGraph
 from ru_ya.models.retrieval import EvidenceCluster, EvidenceMatrix, MergedHit, RetrievalResult
+from ru_ya.retrieve.excerpt_quality import is_usable_excerpt
+
+_SYMBOL_MIRRORS: dict[str, tuple[str, ...]] = {
+    "house": ("بيت", "منزل", "دار", "house", "home"),
+    "store": ("سوق", "دكان", "متجر", "store", "shop", "market"),
+    "friends": ("صديق", "أصدقاء", "زميل", "friend", "friends"),
+    "darkness": ("ظلام", "ظلمة", "dark", "darkness"),
+    "lost": ("ضائع", "تائه", "حيران", "lost", "confused"),
+    "snake": ("حية", "ثعبان", "snake"),
+    "water": ("ماء", "نهر", "بحر", "water", "river", "sea"),
+    "marriage": ("زواج", "نكاح", "زوجة", "زوج", "marriage", "wedding"),
+    "family": ("أهل", "أسرة", "family", "mother", "father"),
+    "child": ("ولد", "طفل", "ابن", "بنت", "child"),
+}
 
 
 def build_evidence_matrix(
@@ -14,17 +28,20 @@ def build_evidence_matrix(
     facts = accumulated_facts or {}
     clusters: list[EvidenceCluster] = []
     used: set[str] = set()
+    usable = [h for h in retrieval.hits if is_usable_excerpt(h.text_original)]
 
-    # Taxonomy / adab cluster
+    # Narrow adab/taxonomy cluster — do NOT treat every mention of "dream/رؤيا" as taxonomy.
     adab_hits = [
         h
-        for h in retrieval.hits
+        for h in usable
         if "adab" in (h.metadata.get("topic_tags") or [])
         or "taxonomy" in (h.metadata.get("topic_tags") or [])
-        or "حلم" in h.text_original
-        or "رؤيا" in h.text_original
-        or "dream" in h.text_original.lower()
-    ]
+        or "فليبصق" in h.text_original
+        or "يستعذ" in h.text_original
+        or "حديث النفس" in h.text_original
+        or "hadith al-nafs" in h.text_original.lower()
+        or "seek refuge" in h.text_original.lower()
+    ][:3]
     if adab_hits:
         clusters.append(
             EvidenceCluster(
@@ -37,13 +54,15 @@ def build_evidence_matrix(
         used.update(h.chunk_id for h in adab_hits)
 
     for symbol in graph.symbols:
+        mirrors = _SYMBOL_MIRRORS.get(symbol.lower(), (symbol,))
         symbol_hits = [
             h
-            for h in retrieval.hits
+            for h in usable
             if symbol.lower() in h.text_original.lower()
+            or any(m.lower() in h.text_original.lower() for m in mirrors)
             or symbol in (h.metadata.get("topic_tags") or [])
-            or symbol in (h.query or "")
         ]
+        # Require the passage text itself to mention the symbol — not merely the query label.
         if not symbol_hits:
             continue
         relation = _relation_for_symbol_hits(symbol_hits)
@@ -64,7 +83,7 @@ def build_evidence_matrix(
         )
         used.update(h.chunk_id for h in symbol_hits)
 
-    unused = [h.chunk_id for h in retrieval.hits if h.chunk_id not in used]
+    unused = [h.chunk_id for h in usable if h.chunk_id not in used]
     return EvidenceMatrix(clusters=clusters, unused_hit_ids=unused)
 
 
