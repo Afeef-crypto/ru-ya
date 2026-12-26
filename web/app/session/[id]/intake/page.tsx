@@ -13,7 +13,6 @@ import {
   DREAM_TIME,
   DREAMER_STATE,
   REPETITION,
-  SENSITIVE_FLAGS,
   WAKING_EMOTION,
 } from "@/lib/labels";
 
@@ -23,7 +22,6 @@ const DEFAULT: Questionnaire = {
   repetition: "once",
   waking_emotion: "confusion",
   locale_context: "",
-  sensitive_flags: ["none"],
 };
 
 export default function IntakePage({
@@ -93,10 +91,10 @@ export default function IntakePage({
           <>
             <header className="page-intro">
               <p className="eyebrow">Step 1 · Context</p>
-              <h1>Predefined questions</h1>
+              <h1>About you and the night</h1>
               <p className="lead">
-                These answers shape retrieval and caution. There are no wrong choices —
-                pick what fits best.
+                The books read the same dream differently depending on who saw it and when.
+                Pick what fits best.
               </p>
             </header>
 
@@ -166,32 +164,16 @@ export default function IntakePage({
               </fieldset>
 
               <fieldset>
-                <legend>Life or locale context (optional)</legend>
+                <legend>Anything going on in your life? (optional)</legend>
                 <input
                   type="text"
                   value={form.locale_context ?? ""}
                   onChange={(e) =>
                     setForm({ ...form, locale_context: e.target.value })
                   }
-                  placeholder="e.g. exam season, travel, family matter…"
+                  placeholder="e.g. exams, travelling, newly married"
+                  maxLength={500}
                 />
-              </fieldset>
-
-              <fieldset>
-                <legend>Any sensitive themes?</legend>
-                <select
-                  value={form.sensitive_flags[0] ?? "none"}
-                  onChange={(e) =>
-                    setForm({ ...form, sensitive_flags: [e.target.value] })
-                  }
-                  required
-                >
-                  {SENSITIVE_FLAGS.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
               </fieldset>
 
               <div className="row page-actions">
@@ -215,6 +197,10 @@ export default function IntakePage({
                 speech model. English or Arabic is fine; the reading comes back in English
                 with Arabic citations.
               </p>
+              <p className="lead">
+                What happened matters more than what you saw: say who did what, colours, places,
+                and how it ended. If you&apos;re not sure of something, leave it out.
+              </p>
             </header>
 
             <form className="intake-form" onSubmit={onDream}>
@@ -234,7 +220,7 @@ export default function IntakePage({
                   className="btn-primary"
                   disabled={busy || !narrative.trim()}
                 >
-                  {busy ? "Submitting…" : "Continue"}
+                  {busy ? "Reading your dream…" : "Continue"}
                 </button>
                 <button
                   type="button"

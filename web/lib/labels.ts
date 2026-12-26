@@ -1,3 +1,5 @@
+import type { ConclusionPayload } from "./api-types";
+
 /** Human-readable copy for questionnaire enums (English UI). */
 
 export const DREAMER_STATE = [
@@ -33,15 +35,6 @@ export const WAKING_EMOTION = [
   { value: "other", label: "Other" },
 ] as const;
 
-export const SENSITIVE_FLAGS = [
-  { value: "none", label: "None of these" },
-  { value: "prophet", label: "Involves a prophet or sacred figure" },
-  { value: "death", label: "Death or the deceased" },
-  { value: "blood", label: "Blood" },
-  { value: "sexual", label: "Sexual content" },
-  { value: "distress", label: "Severe distress" },
-] as const;
-
 export const FLOW_STEPS = [
   { id: "prepare", label: "Prepare", href: "/begin" },
   { id: "context", label: "Context", href: null },
@@ -50,15 +43,39 @@ export const FLOW_STEPS = [
   { id: "reading", label: "Reading", href: null },
 ] as const;
 
-export function classificationLabel(label: string): string {
-  switch (label) {
-    case "ruya":
-      return "Possible ruʾyā (true dream)";
-    case "hulm":
-      return "Possible ḥulm (from Shayṭān / disliked)";
-    case "hadith_al_nafs":
-      return "Possible ḥadīth al-nafs (self-talk / waking concerns)";
+type Strength = ConclusionPayload["strength"];
+
+export const NATURE: Record<ConclusionPayload["nature"]["label"], string> = {
+  glad_tidings: "What you told us points towards a good dream (ruʾyā)",
+  disliked_dream: "What you told us points towards a disliked dream (ḥulm)",
+  own_thoughts: "What you told us points towards your own waking thoughts",
+  uncertain: "Not clear from what you told us",
+};
+
+export const MATCH: Record<Strength["match"], string> = {
+  strong: "Strong: the books address the main things in your dream, as they happened",
+  partial: "Partial: the books address some of what happened, not all of it",
+  weak: "Weak: the books only give general meanings for what you saw",
+  none: "None",
+};
+
+export const DETAIL: Record<Strength["detail"], string> = {
+  complete: "Complete: nothing you left out would change the reading",
+  partial: "Partial: some details you did not give could change it",
+  sparse: "Sparse: there was little detail to compare",
+};
+
+export function agreementLabel(s: Pick<Strength, "agreement" | "independent_sources">): string {
+  switch (s.agreement) {
+    case "agree":
+      return `${s.independent_sources} independent sources point the same way`;
+    case "differ":
+      return s.independent_sources > 1
+        ? "The sources differ, so read both sides"
+        : "One source, which gives both good and bad meanings";
+    case "single":
+      return "One independent source only";
     default:
-      return "Uncertain — needs caution";
+      return "Nothing to compare";
   }
 }

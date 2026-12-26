@@ -50,7 +50,7 @@ def stt_status():
 
 
 @router.post("")
-async def transcribe_audio(
+def transcribe_audio(
     file: UploadFile = File(...),
     language: str = Form("en"),
 ):
@@ -65,7 +65,7 @@ async def transcribe_audio(
         )
     base, api_key, model = creds
 
-    data = await file.read()
+    data = file.file.read()
     if not data:
         raise HTTPException(status_code=400, detail="Empty audio")
 
@@ -107,12 +107,11 @@ async def transcribe_audio(
         with urllib.request.urlopen(req, timeout=120) as resp:
             payload = json.loads(resp.read().decode())
     except urllib.error.HTTPError as exc:
-        detail = exc.read().decode(errors="replace")[:240]
         raise HTTPException(
             status_code=502,
             detail="Speech provider rejected the request. Check RUYA_STT_API_KEY / RUYA_STT_BASE_URL.",
         ) from exc
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         raise HTTPException(status_code=502, detail=f"STT failed: {exc}") from exc
 
     text = (payload.get("text") or "").strip()

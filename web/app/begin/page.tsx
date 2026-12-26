@@ -13,7 +13,6 @@ const PREVIEW_QUESTIONS = [
   "When did the dream occur — last third of the night, after Fajr, a nap…?",
   "Was it once, recurring, or a similar theme?",
   "How did you feel on waking?",
-  "Any sensitive themes (sacred figures, death, distress…)?",
 ];
 
 export default function BeginPage() {
@@ -43,10 +42,9 @@ export default function BeginPage() {
           <p className="eyebrow">Before you begin</p>
           <h1>How Ru-ya works</h1>
           <p className="lead">
-            You answer a short set of predefined questions, describe the dream, then
-            Ru-ya retrieves curated classical material and drafts a cautious English
-            reading. Arabic passages appear as citations — the sources behind the
-            wording.
+            Classical dream manuals are full of conditions: the same snake means one thing if you
+            killed it and another if it bit you. Ru-ya checks those conditions against your dream
+            and reports only the ones that fit.
           </p>
         </header>
 
@@ -54,18 +52,17 @@ export default function BeginPage() {
           <h2>The path</h2>
           <ol className="path-list">
             <li>
-              <strong>Context</strong> — predefined questions about state, timing,
-              repetition, and sensitivity.
+              <strong>Context</strong> — how you were, when it happened, and how you woke.
             </li>
             <li>
               <strong>Dream</strong> — your narrative in your own words.
             </li>
             <li>
-              <strong>Clarify</strong> — only if a few details are still missing.
+              <strong>Clarify</strong> — only questions whose answer would change the reading.
             </li>
             <li>
-              <strong>Reading</strong> — English explanation and conclusion, with
-              Arabic source excerpts linked as citations.
+              <strong>Reading</strong> — what the books say in English, with the exact
+              Arabic passage and page.
             </li>
           </ol>
         </section>
@@ -82,9 +79,9 @@ export default function BeginPage() {
         <section className="explain-block">
           <h2>What this is not</h2>
           <p className="muted prose">
-            Ru-ya does not claim unseen knowledge, issue fatwas, or keep your dream by
-            default (sessions expire). If evidence is weak, it abstains rather than
-            inventing meaning.{" "}
+            Ru-ya does not know the unseen and does not issue fatwas. If the books say nothing
+            that fits, it says so instead of inventing a meaning. Your dream is sent to a
+            language-model provider to be read, and is deleted here within 24 hours.{" "}
             <Link href="/about">Read the fuller about page</Link>.
           </p>
         </section>

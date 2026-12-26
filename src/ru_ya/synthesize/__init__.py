@@ -1,3 +1,3 @@
-from ru_ya.synthesize.conclude import synthesize_conclusion
+from ru_ya.synthesize.conclude import conclude
 
-__all__ = ["synthesize_conclusion"]
+__all__ = ["conclude"]

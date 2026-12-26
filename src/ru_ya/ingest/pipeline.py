@@ -1,250 +1,105 @@
-"""Curated PDF/text → extract → chunk → PageIndex → embed → Postgres."""
+"""Curated PDF -> page text -> clauses -> checked rules."""
 
 from __future__ import annotations
 
+import json
+import re
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any
 
-from ru_ya.ingest.chunk import TextChunk, chunk_by_logical_units
-from ru_ya.ingest.embed_factory import get_embedding_client
-from ru_ya.ingest.normalize import normalize_arabic
-from ru_ya.ingest.pageindex_build import PageIndexTree, build_simple_tree_from_sections
-from ru_ya.ingest.pdf_extract import extract_pdf
+from ru_ya.config import get_settings
+from ru_ya.ingest.pdf_extract import OcrCancelled, extract_pdf
+from ru_ya.knowledge.extract import audit, extract_book
+from ru_ya.knowledge.rules import Rule, write_rules
+from ru_ya.knowledge.segment import split_clauses
+from ru_ya.knowledge.source_text import BookMeta, read_pages
+from ru_ya.knowledge.store import save_to_db
+from ru_ya.llm.client import get_llm_client
+
+Progress = Callable[[dict], None]
 
 
 @dataclass
 class IngestSpec:
+    book_id: str
     path: Path
     title: str
     author: str | None = None
-    reliability_tier: int = 2
-    collection: str | None = None
-    lang: str = "ar"
-    topic_tags: list[str] = field(default_factory=list)
-    manhaj_tag: str | None = None
-    death_year: int | None = None
+    reliability_tier: int = 6
     max_pages: int | None = None
     enable_ocr: bool = True
-    build_pageindex: bool = True
-    pageindex_page_threshold: int = 40
 
 
 @dataclass
 class IngestResult:
     title: str
-    document_id: str | None
-    pages_extracted: int
-    chunks: int
-    used_ocr: bool
-    pageindex: bool
+    pages_extracted: int = 0
+    rules: int = 0
+    failed_passages: int = 0
+    used_ocr: bool = False
     warnings: list[str] = field(default_factory=list)
-    embedding_backend: str = ""
-
-
-def prepare_chunks_from_pdf(
-    spec: IngestSpec,
-    *,
-    on_progress: Callable[[dict], None] | None = None,
-    should_cancel: Callable[[], bool] | None = None,
-) -> tuple[list[TextChunk], PageIndexTree | None, list[str], bool]:
-    extracted = extract_pdf(
-        spec.path,
-        max_pages=spec.max_pages,
-        enable_ocr=spec.enable_ocr,
-        on_progress=on_progress,
-        should_cancel=should_cancel,
-    )
-    warnings = list(extracted.warnings)
-    if not extracted.full_text.strip():
-        return [], None, warnings + ["empty extract"], extracted.used_ocr
-
-    # Prefer page-aware units for long books
-    chunks: list[TextChunk] = []
-    section_pairs: list[tuple[str, str]] = []
-    for page in extracted.pages:
-        if not page.text.strip():
-            continue
-        unit = chunk_by_logical_units(
-            page.text,
-            base_metadata={
-                "topic_tags": spec.topic_tags,
-                "page": page.page_number,
-                "extract_source": page.source,
-                "lang": spec.lang,
-            },
-        )
-        for c in unit:
-            c.pageindex_path = f"p.{page.page_number}"
-            c.metadata["page"] = page.page_number
-            chunks.append(c)
-        section_pairs.append((f"Page {page.page_number}", page.text[:4000]))
-
-    tree = None
-    if spec.build_pageindex and (
-        extracted.page_count >= spec.pageindex_page_threshold or len(section_pairs) >= 8
-    ):
-        # Cap PageIndex leaves for very large books
-        pairs = section_pairs[:200]
-        tree = build_simple_tree_from_sections(spec.title, pairs, description=spec.author or "")
-        leaves = tree.roots[0].children if tree.roots else []
-        for chunk, leaf in zip(chunks, leaves):
-            chunk.pageindex_path = leaf.path
-            chunk.metadata["pageindex_node_id"] = leaf.node_id
-
-    # Ensure normalized text present
-    for c in chunks:
-        if not c.text_normalized:
-            c.text_normalized = normalize_arabic(c.text_original)
-
-    return chunks, tree, warnings, extracted.used_ocr
-
-
-def upsert_document(
-    *,
-    spec: IngestSpec,
-    chunks: list[TextChunk],
-    tree: PageIndexTree | None,
-    embeddings: list[list[float]],
-    database_url: str,
-) -> str:
-    import psycopg
-    from psycopg.types.json import Jsonb
-
-    with psycopg.connect(database_url, connect_timeout=30) as conn:
-        conn.execute("delete from documents where title = %s", (spec.title,))
-        doc_id = conn.execute(
-            """
-            insert into documents (
-                title, author, death_year, manhaj_tag, reliability_tier,
-                collection, lang, pending_scholar_review, pageindex_tree, metadata
-            ) values (%s,%s,%s,%s,%s,%s,%s,true,%s,%s)
-            returning id
-            """,
-            (
-                spec.title,
-                spec.author,
-                spec.death_year,
-                spec.manhaj_tag,
-                spec.reliability_tier,
-                spec.collection,
-                spec.lang,
-                Jsonb(tree.to_dict()) if tree else None,
-                Jsonb(
-                    {
-                        "topic_tags": spec.topic_tags,
-                        "source_path": str(spec.path),
-                    }
-                ),
-            ),
-        ).fetchone()[0]
-
-        for idx, (chunk, emb) in enumerate(zip(chunks, embeddings)):
-            cite_key = f"{spec.collection or 'curated'}:{spec.path.stem}:{idx}"
-            citation_id = conn.execute(
-                """
-                insert into citations (document_id, collection, cite_key, metadata)
-                values (%s,%s,%s,%s)
-                on conflict (cite_key) do update set document_id = excluded.document_id
-                returning id
-                """,
-                (
-                    doc_id,
-                    spec.collection or "curated",
-                    cite_key,
-                    Jsonb({"page": chunk.metadata.get("page"), "title": spec.title}),
-                ),
-            ).fetchone()[0]
-            emb_lit = "[" + ",".join(f"{x:.8f}" for x in emb) + "]"
-            tags = chunk.metadata.get("topic_tags") or spec.topic_tags
-            conn.execute(
-                """
-                insert into chunks (
-                    document_id, citation_id, text_original, text_normalized,
-                    embedding, metadata, pageindex_path, topic_tags
-                ) values (%s,%s,%s,%s,%s::vector,%s,%s,%s)
-                """,
-                (
-                    doc_id,
-                    citation_id,
-                    chunk.text_original,
-                    chunk.text_normalized,
-                    emb_lit,
-                    Jsonb(chunk.metadata),
-                    chunk.pageindex_path,
-                    tags,
-                ),
-            )
-        conn.commit()
-        return str(doc_id)
 
 
 def ingest_pdf(
     spec: IngestSpec,
     *,
-    database_url: str,
-    embedder: Any | None = None,
-    on_progress: Callable[[dict], None] | None = None,
+    on_progress: Progress | None = None,
     should_cancel: Callable[[], bool] | None = None,
 ) -> IngestResult:
-    chunks, tree, warnings, used_ocr = prepare_chunks_from_pdf(
-        spec,
-        on_progress=on_progress,
+    notify = on_progress or (lambda _: None)
+    settings = get_settings()
+    extracted = extract_pdf(
+        spec.path, max_pages=spec.max_pages, enable_ocr=spec.enable_ocr,
+        ocr_lang=settings.ruya_ocr_lang, on_progress=on_progress, should_cancel=should_cancel,
+    )
+    result = IngestResult(spec.title, used_ocr=extracted.used_ocr, warnings=list(extracted.warnings))
+    pages = [(p.page_number, p.text) for p in extracted.pages if p.text.strip()]
+    result.pages_extracted = len(pages)
+    clauses = split_clauses(read_pages(pages))
+    if not clauses:
+        return result
+
+    notify({"stage": "rules", "message": f"Extracting rules from {len(clauses)} clauses…"})
+    client, model = get_llm_client(), settings.ruya_llm_extract_model or settings.ruya_llm_model
+    rules, report = extract_book(
+        client, clauses, book_id=spec.book_id, title=spec.title, model=model,
+        cache_dir=Path(settings.ruya_rules_dir) / "cache",
+        on_progress=lambda done, total: notify(
+            {"stage": "rules", "pages_done": done, "pages_total": total, "message": f"Passage {done}/{total}"}
+        ),
         should_cancel=should_cancel,
     )
-    if not chunks:
-        return IngestResult(
-            title=spec.title,
-            document_id=None,
-            pages_extracted=0,
-            chunks=0,
-            used_ocr=used_ocr,
-            pageindex=False,
-            warnings=warnings,
-        )
-
     if should_cancel and should_cancel():
-        from ru_ya.ingest.pdf_extract import OcrCancelled
-
-        raise OcrCancelled("ingest cancelled before embed")
-
-    if on_progress:
-        on_progress(
-            {
-                "stage": "embed",
-                "message": f"Embedding {len(chunks)} chunks…",
-                "pages_done": len({c.metadata.get("page") for c in chunks}),
-                "pages_total": len({c.metadata.get("page") for c in chunks}),
-            }
-        )
-
-    client = embedder or get_embedding_client()
-    texts = [c.text_normalized or normalize_arabic(c.text_original) for c in chunks]
-    embeddings = client.embed(texts)
-
-    if should_cancel and should_cancel():
-        from ru_ya.ingest.pdf_extract import OcrCancelled
-
-        raise OcrCancelled("ingest cancelled before DB write")
-
-    if on_progress:
-        on_progress({"stage": "db", "message": "Writing to database…"})
-
-    doc_id = upsert_document(
-        spec=spec,
-        chunks=chunks,
-        tree=tree,
-        embeddings=embeddings,
-        database_url=database_url,
+        raise OcrCancelled("ingest cancelled during rule extraction")
+    notify({"stage": "rules", "message": f"Checking {len(rules)} rules against the Arabic…"})
+    rules, dropped = audit(client, rules, clauses, model=model)
+    if dropped:
+        result.warnings.append(f"{len(dropped)} rules failed the second reading and were left out")
+    result.rules, result.failed_passages = len(rules), len(report.failed_windows)
+    if not rules:
+        result.warnings.append("No rules could be extracted from this book")
+        return result
+    meta = BookMeta(
+        spec.book_id, spec.title, spec.title, spec.author or "", spec.author or "", None, spec.reliability_tier
     )
-    return IngestResult(
-        title=spec.title,
-        document_id=doc_id,
-        pages_extracted=len({c.metadata.get("page") for c in chunks}),
-        chunks=len(chunks),
-        used_ocr=used_ocr,
-        pageindex=tree is not None,
-        warnings=warnings,
-        embedding_backend=type(client).__name__,
+    save_book(meta, rules)
+    if settings.database_url:
+        try:
+            save_to_db(settings.database_url, meta, rules)
+        except Exception as exc:  # noqa: BLE001 - the local copy is safe; report the rest
+            result.warnings.append(f"Saved locally, but not to Postgres: {type(exc).__name__}")
+    return result
+
+
+def save_book(meta: BookMeta, rules: list[Rule], *, to_db: bool = False) -> None:
+    """Write the local rule file, and Postgres when asked to."""
+    settings = get_settings()
+    folder = Path(settings.ruya_rules_dir)
+    name = re.sub(r"[^\w-]", "_", meta.book_id)
+    write_rules(folder / f"{name}.jsonl", rules)
+    (folder / f"{name}.book.json").write_text(
+        json.dumps(asdict(meta), ensure_ascii=False, indent=2), encoding="utf-8"
     )
+    if to_db:
+        save_to_db(settings.database_url, meta, rules)

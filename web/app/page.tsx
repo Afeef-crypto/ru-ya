@@ -12,8 +12,8 @@ export default function HomePage() {
           Dreams read against classical sources — cited, or withheld.
         </h1>
         <p className="landing-support">
-          Structured questions, hybrid retrieval, and an English scholarly reading with
-          Arabic source excerpts. Not prophecy. Not certainty.
+          Being bitten by a snake and killing one mean different things. Ru-ya compares what
+          happened in your dream with what each book actually says, and shows you the Arabic.
         </p>
         <div className="landing-cta">
           <Link href="/begin" className="btn-primary">

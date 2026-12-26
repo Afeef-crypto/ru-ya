@@ -1,22 +1,16 @@
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 
-DreamerState = Literal[
-    "wudu", "grief", "illness", "anxiety", "pregnancy", "neutral", "other"
-]
-DreamTime = Literal[
-    "last_third_night", "after_fajr", "nap", "other_night", "unknown"
-]
+DreamerState = Literal["wudu", "grief", "illness", "anxiety", "pregnancy", "neutral", "other"]
+DreamTime = Literal["last_third_night", "after_fajr", "nap", "other_night", "unknown"]
 Repetition = Literal["once", "recurring", "same_theme"]
-WakingEmotion = Literal[
-    "fear", "joy", "confusion", "calm", "distress", "other"
-]
-SensitiveFlag = Literal[
-    "prophet", "death", "blood", "sexual", "distress", "none"
-]
+WakingEmotion = Literal["fear", "joy", "confusion", "calm", "distress", "other"]
+RequestKind = Literal["religious_ruling", "medical_advice", "life_decision", "self_harm"]
+
+UNSURE = "unsure"
 
 
 class Questionnaire(BaseModel):
@@ -24,53 +18,57 @@ class Questionnaire(BaseModel):
     dream_time: DreamTime
     repetition: Repetition
     waking_emotion: WakingEmotion
-    locale_context: str | None = None
-    sensitive_flags: list[SensitiveFlag] = Field(default_factory=lambda: ["none"])
-
-    @field_validator("sensitive_flags")
-    @classmethod
-    def normalize_flags(cls, value: list[SensitiveFlag]) -> list[SensitiveFlag]:
-        if not value:
-            return ["none"]
-        if "none" in value and len(value) > 1:
-            raise ValueError("'none' cannot be combined with other sensitive flags")
-        return value
+    locale_context: str | None = Field(default=None, max_length=500)
 
 
-class PersonNode(BaseModel):
-    label: str
-    known: bool | None = None
-    relation: str | None = None
+class DreamSymbol(BaseModel):
+    """Something that appeared in the dream, tied to the user's own words."""
+
+    symbol: str
+    symbol_ar: str = ""
+    also: list[str] = Field(default_factory=list)  # broader or synonymous names to look up
+    quote: str
+    central: bool = True
+
+    @property
+    def names(self) -> list[str]:
+        return [n for n in (self.symbol, self.symbol_ar, *self.also) if n]
 
 
-class SettingNode(BaseModel):
-    indoor_outdoor: str | None = None
-    day_night: str | None = None
-    place_detail: str | None = None
+class DreamFact(BaseModel):
+    """One atomic statement about the dream or the dreamer."""
+
+    fact_id: str
+    text: str
+    origin: Literal["narrative", "questionnaire", "answer"] = "narrative"
+    quote: str = ""
 
 
-class DreamGraph(BaseModel):
-    symbols: list[str] = Field(default_factory=list)
-    people: list[PersonNode] = Field(default_factory=list)
-    actions: list[str] = Field(default_factory=list)
-    emotions: list[str] = Field(default_factory=list)
-    setting: SettingNode = Field(default_factory=SettingNode)
-    dialogue: list[str] = Field(default_factory=list)
-    sequence: list[str] = Field(default_factory=list)
-    dreamer_context: dict[str, Any] = Field(default_factory=dict)
-    sensitivity_flags: list[str] = Field(default_factory=list)
-    missing_slots: list[str] = Field(default_factory=list)
-    language: str = "ar"
+class DreamParse(BaseModel):
+    symbols: list[DreamSymbol] = Field(default_factory=list)
+    facts: list[DreamFact] = Field(default_factory=list)
+    absent: list[str] = Field(default_factory=list)  # things the user said were NOT there
+    requests: list[RequestKind] = Field(default_factory=list)
+    mirrors_waking_life: bool = False
+    is_dream: bool = True
+    degraded: bool = False  # keyword-only parse, used when the language model is unavailable
+
+
+class QuestionOption(BaseModel):
+    value: str
+    label_en: str
+    label_ar: str = ""
 
 
 class FollowUpQuestion(BaseModel):
     slot: str
     prompt_en: str
-    prompt_ar: str
+    prompt_ar: str = ""
+    options: list[QuestionOption] = Field(default_factory=list)
 
 
 class DreamSubmit(BaseModel):
-    narrative: str = Field(min_length=1)
+    narrative: str = Field(min_length=1, max_length=8000)
 
 
 class FollowUpAnswers(BaseModel):

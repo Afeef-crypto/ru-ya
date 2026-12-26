@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
 from pathlib import Path
 from typing import Any
@@ -31,11 +31,11 @@ class IngestJob:
     title: str
     path: str
     status: JobStatus = JobStatus.QUEUED
-    tier: int = 2
+    tier: int = 6
     max_pages: int | None = None
     enable_ocr: bool = True
     created_at: str = field(
-        default_factory=lambda: datetime.now(timezone.utc).isoformat()
+        default_factory=lambda: datetime.now(UTC).isoformat()
     )
     started_at: str | None = None
     finished_at: str | None = None
@@ -119,7 +119,7 @@ class IngestQueue:
                 return None
             if job.status == JobStatus.QUEUED:
                 job.status = JobStatus.CANCELLED
-                job.finished_at = datetime.now(timezone.utc).isoformat()
+                job.finished_at = datetime.now(UTC).isoformat()
                 job.error = "cancelled"
             elif job.status == JobStatus.RUNNING:
                 job.cancel_requested = True
@@ -137,7 +137,7 @@ class IngestQueue:
                 job = self._jobs[job_id]
                 if job.status == JobStatus.QUEUED:
                     job.status = JobStatus.CANCELLED
-                    job.finished_at = datetime.now(timezone.utc).isoformat()
+                    job.finished_at = datetime.now(UTC).isoformat()
                     job.error = "cancelled"
                     cancelled_ids.append(job_id)
                 elif job.status == JobStatus.RUNNING:
@@ -187,7 +187,7 @@ class IngestQueue:
             if not job or job.status != JobStatus.QUEUED:
                 return
             job.status = JobStatus.RUNNING
-            job.started_at = datetime.now(timezone.utc).isoformat()
+            job.started_at = datetime.now(UTC).isoformat()
             job.progress = {"stage": "start", "message": "Starting ingest…"}
 
         settings = get_settings()
@@ -195,36 +195,31 @@ class IngestQueue:
             book = resolve_book(job.book_id)
             if book is None:
                 raise FileNotFoundError(f"Unknown book_id: {job.book_id}")
-            if not settings.database_url:
-                raise RuntimeError("DATABASE_URL is not configured")
             if self._is_cancel_requested(job_id):
                 raise OcrCancelled("ingest cancelled before start")
 
             spec = IngestSpec(
+                book_id=book.id,
                 path=Path(job.path),
                 title=book.title,
                 author=book.author,
                 reliability_tier=job.tier or book.tier,
-                collection=book.collection,
-                lang=book.lang,
-                topic_tags=book.topic_tags,
                 max_pages=job.max_pages,
                 enable_ocr=job.enable_ocr and settings.ruya_ocr_enabled,
             )
             result = ingest_pdf(
                 spec,
-                database_url=settings.database_url,
                 on_progress=lambda p: self._set_progress(job_id, p),
                 should_cancel=lambda: self._is_cancel_requested(job_id),
             )
             with self._lock:
                 job = self._jobs[job_id]
-                job.finished_at = datetime.now(timezone.utc).isoformat()
-                if job.cancel_requested:
+                job.finished_at = datetime.now(UTC).isoformat()
+                if job.cancel_requested and not result.rules:
                     job.status = JobStatus.CANCELLED
                     job.error = "cancelled"
                     job.progress = {"stage": "cancelled", "message": "Cancelled"}
-                elif result.document_id:
+                elif result.rules:
                     job.status = JobStatus.COMPLETED
                     job.progress = {
                         "stage": "done",
@@ -233,12 +228,10 @@ class IngestQueue:
                         "pages_total": result.pages_extracted,
                     }
                     job.result = {
-                        "document_id": result.document_id,
-                        "chunks": result.chunks,
+                        "rules": result.rules,
+                        "failed_passages": result.failed_passages,
                         "pages_extracted": result.pages_extracted,
                         "used_ocr": result.used_ocr,
-                        "pageindex": result.pageindex,
-                        "embedding_backend": result.embedding_backend,
                         "warnings": result.warnings,
                     }
                 else:
@@ -250,14 +243,14 @@ class IngestQueue:
                 job = self._jobs[job_id]
                 job.status = JobStatus.CANCELLED
                 job.error = "cancelled"
-                job.finished_at = datetime.now(timezone.utc).isoformat()
+                job.finished_at = datetime.now(UTC).isoformat()
                 job.progress = {"stage": "cancelled", "message": "Cancelled"}
         except Exception as exc:  # noqa: BLE001
             with self._lock:
                 job = self._jobs[job_id]
                 job.status = JobStatus.FAILED
                 job.error = str(exc)
-                job.finished_at = datetime.now(timezone.utc).isoformat()
+                job.finished_at = datetime.now(UTC).isoformat()
 
 
 _QUEUE: IngestQueue | None = None

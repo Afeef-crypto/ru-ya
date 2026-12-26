@@ -13,7 +13,6 @@ export function SiteHeader({
       <nav className="site-nav" aria-label="Primary">
         <Link href="/begin">Begin</Link>
         <Link href="/about">About</Link>
-        <Link href="/sources">Private sources</Link>
       </nav>
     </header>
   );

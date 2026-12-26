@@ -14,8 +14,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     },
   });
   if (!res.ok) {
-    const detail = await res.text();
-    throw new Error(detail || res.statusText);
+    throw new Error(await errorText(res));
   }
   if (res.status === 204) {
     return undefined as T;
@@ -23,10 +22,21 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+async function errorText(res: Response): Promise<string> {
+  const raw = await res.text();
+  try {
+    const { detail } = JSON.parse(raw);
+    if (typeof detail === "string") return detail;
+  } catch {
+    /* not JSON */
+  }
+  return raw || res.statusText;
+}
+
 export function createSession(language: "ar" | "en" = "en") {
   return request<SessionSnapshot>("/sessions", {
     method: "POST",
-    body: JSON.stringify({ language, retain: false }),
+    body: JSON.stringify({ language }),
   });
 }
 
@@ -98,6 +108,9 @@ export async function concludeSession(
           /* keep string */
         }
         onEvent?.(currentEvent, data);
+        if (currentEvent === "error") {
+          throw new Error((data as { detail?: string }).detail ?? "Could not finish the reading");
+        }
         if (currentEvent === "done" || currentEvent === "refused") {
           final = data as ConclusionPayload;
         }

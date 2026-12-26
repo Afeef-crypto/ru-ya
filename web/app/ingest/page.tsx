@@ -20,10 +20,10 @@ type Job = {
   status: "queued" | "running" | "completed" | "failed" | "cancelled";
   tier: number;
   result?: {
-    chunks?: number;
+    rules?: number;
+    failed_passages?: number;
     pages_extracted?: number;
     used_ocr?: boolean;
-    pageindex?: boolean;
   };
   progress?: {
     stage?: string;
@@ -166,7 +166,7 @@ export default function IngestPortalPage() {
           <h1>Ingest portal</h1>
           <p className="lead">
             Select curated books, queue them sequentially or in parallel, and
-            watch OCR → PageIndex → embeddings land in the knowledge base.
+            watch each book go from page text to checked rules.
           </p>
         </div>
         <a className="ghost-link" href="/begin">
@@ -301,8 +301,8 @@ export default function IngestPortalPage() {
                   <div className="book-main">
                     <strong>{job.title}</strong>
                     <span className="muted">
-                      {job.result?.chunks != null
-                        ? `${job.result.chunks} chunks · ${job.result.pages_extracted ?? "?"} pages`
+                      {job.result?.rules != null
+                        ? `${job.result.rules} rules · ${job.result.pages_extracted ?? "?"} pages`
                         : job.error ||
                           job.progress?.message ||
                           (job.status === "running"
@@ -314,7 +314,9 @@ export default function IngestPortalPage() {
                         ? ` · ${job.progress.pages_done ?? 0}/${job.progress.pages_total}`
                         : ""}
                       {job.result?.used_ocr ? " · OCR" : ""}
-                      {job.result?.pageindex ? " · PageIndex" : ""}
+                      {job.result?.failed_passages
+                        ? ` · ${job.result.failed_passages} passages failed`
+                        : ""}
                     </span>
                   </div>
                 </div>
