@@ -1,67 +1,100 @@
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
 
-class ClassificationResult(BaseModel):
-    ruya: float = 0.0
-    hulm: float = 0.0
-    hadith_al_nafs: float = 0.0
-    label: Literal["ruya", "hulm", "hadith_al_nafs", "uncertain"] = "uncertain"
-
-
-class ConfidenceBreakdown(BaseModel):
-    evidence_coverage: float = 0.0
-    source_agreement: float = 0.0
-    fact_completeness: float = 0.0
-    tier_quality: float = 0.0
-    sensitivity_penalty: float = 0.0
-
-
-class Confidence(BaseModel):
-    score: int = Field(ge=0, le=100)
-    breakdown: ConfidenceBreakdown = Field(default_factory=ConfidenceBreakdown)
-
-
-class Claim(BaseModel):
+class ConditionResult(BaseModel):
     text: str
-    citation_ids: list[str] = Field(default_factory=list)
+    status: Literal["met", "contradicted", "unknown"]
+    because: str | None = None  # the dreamer's own words, or the answer they gave
 
 
-class Disagreement(BaseModel):
-    claim_key: str
-    summary: str
-    citation_ids: list[str] = Field(default_factory=list)
+class Citation(BaseModel):
+    """One rule from one book, with the exact Arabic it was taken from."""
+
+    rule_id: str
+    symbol: str
+    meaning: str
+    conditions: list[ConditionResult] = Field(default_factory=list)
+    polarity: Literal["good", "bad", "mixed", "neutral"] = "neutral"
+    quote: str
+    quote_en: str | None = None
+    machine_translated: bool = False
+    evidence: str | None = None  # the verse the scholar cites
+    locator: str | None = None  # "vol. 12, p. 220", or the verse or hadith number
+    edition: str | None = None
+    url: str | None = None  # the verse or hadith online
+    title: str
+    title_en: str
+    genre: str = "dream manual"
+    author_en: str
+    reliability_tier: int
+    school: str = "unverified"
+    school_label: str = ""
+    reported_from: str | None = None  # whom the book is quoting
+    one_dreamer: bool = False  # an answer once given to one person: listed, but the reading never rests on it
+    author_note: str | None = None
+    attribution_note: str | None = None
+    caution: str | None = None
+    grave: bool = False  # foretells death or illness: shown only if the reader chooses to open it
 
 
-class EvidenceItem(BaseModel):
-    citation_id: str | None = None
-    cite_key: str | None = None
-    excerpt: str
-    gloss_en: str | None = None
-    relevance_note: str | None = None
-    reliability_tier: int | None = None
-    hadith_grade: str | None = None
-    author: str | None = None
-    title: str | None = None
-    source_scope: Literal["curated", "user"] = "curated"
-    pending_scholar_review: bool = True
-    volume: str | None = None
-    page: str | None = None
+class SymbolReading(BaseModel):
+    symbol: str
+    user_quote: str
+    central: bool = True
+    applies: list[Citation] = Field(default_factory=list)  # every condition met
+    general: list[Citation] = Field(default_factory=list)  # the book states no condition
+    open: list[Citation] = Field(default_factory=list)  # would apply if a missing detail were true
+    independent_sources: int = 0
+    agreement: Literal["agree", "differ", "single", "none"] = "none"
+
+
+class OverviewSentence(BaseModel):
+    text: str
+    rule_ids: list[str]
+
+
+class Narration(BaseModel):
+    narration_id: str
+    reference: str
+    grade: str
+    text_ar: str
+    text_en: str
+
+
+class NatureIndicator(BaseModel):
+    points_to: Literal["glad_tidings", "disliked_dream", "own_thoughts"]
+    because: str
+    narration_id: str
+
+
+class Nature(BaseModel):
+    label: Literal["glad_tidings", "disliked_dream", "own_thoughts", "uncertain"] = "uncertain"
+    indicators: list[NatureIndicator] = Field(default_factory=list)
+
+
+class Strength(BaseModel):
+    """Three separate ratings. Deliberately no single percentage: none has been calibrated."""
+
+    match: Literal["strong", "partial", "weak", "none"] = "none"
+    agreement: Literal["agree", "differ", "single", "none"] = "none"
+    independent_sources: int = 0
+    detail: Literal["complete", "partial", "sparse"] = "sparse"
 
 
 class ConclusionPayload(BaseModel):
-    classification: ClassificationResult = Field(default_factory=ClassificationResult)
-    adab: dict[str, Any] = Field(default_factory=dict)
-    conclusion_md: str = ""
-    claims: list[Claim] = Field(default_factory=list)
-    disagreements: list[Disagreement] = Field(default_factory=list)
-    confidence: Confidence = Field(
-        default_factory=lambda: Confidence(score=0, breakdown=ConfidenceBreakdown())
-    )
-    gaps: list[str] = Field(default_factory=list)
-    evidence: list[EvidenceItem] = Field(default_factory=list)
     abstained: bool = False
-    guardrail_flags: list[str] = Field(default_factory=list)
+    refused: bool = False
+    degraded: bool = False
+    message: str | None = None
+    notices: list[str] = Field(default_factory=list)
+    overview: list[OverviewSentence] = Field(default_factory=list)
+    readings: list[SymbolReading] = Field(default_factory=list)
+    unmatched: list[str] = Field(default_factory=list)
+    nature: Nature = Field(default_factory=Nature)
+    adab: OverviewSentence | None = None
+    narrations: list[Narration] = Field(default_factory=list)
+    strength: Strength = Field(default_factory=Strength)

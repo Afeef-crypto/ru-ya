@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from ru_ya.config import get_settings
@@ -10,7 +10,15 @@ from ru_ya.ingest.corpus_catalog import list_catalog_books, resolve_book
 from ru_ya.ingest.jobs import get_ingest_queue
 from ru_ya.ingest.pdf_extract import extract_pdf
 
-router = APIRouter(prefix="/ingest", tags=["ingest"])
+
+def local_only(request: Request) -> None:
+    """Ingest spends LLM credit and exposes file paths, so it is reachable from this machine only."""
+    host = request.client.host if request.client else ""
+    if host not in {"127.0.0.1", "::1", "testclient"}:
+        raise HTTPException(status_code=403, detail="Ingest is available on the local machine only")
+
+
+router = APIRouter(prefix="/ingest", tags=["ingest"], dependencies=[Depends(local_only)])
 
 
 class IngestEnqueueRequest(BaseModel):
@@ -67,8 +75,8 @@ def enqueue_jobs(body: IngestEnqueueRequest):
             books.append(book)
     if missing:
         raise HTTPException(status_code=404, detail={"missing": missing})
-    if not get_settings().database_url:
-        raise HTTPException(status_code=400, detail="DATABASE_URL is not configured")
+    if not get_settings().ruya_llm_api_key:
+        raise HTTPException(status_code=400, detail="RUYA_LLM_API_KEY is not configured")
 
     queue = get_ingest_queue()
     jobs = queue.enqueue(

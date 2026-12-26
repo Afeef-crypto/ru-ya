@@ -1,0 +1,32 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Web
+node_modules/
+.next/
+*.tsbuildinfo
+
+# Local corpus and OCR data
+Dream-Interpretation-Books-PDFs/
+# OpenITI texts and rules derived from them are CC BY-NC-SA: fetch, do not commit
+data/books/
+data/rules/
+data/authentic/baghawi.jsonl
+data/authentic/ibn_qayyim*.jsonl
+data/authentic/translations.json
+data/authentic/notes/baghawi.txt
+data/authentic/notes/ibn_qayyim*.txt
+tessdata/
+
+# Evaluation output (contains rule text derived from the books)
+data/eval/results/

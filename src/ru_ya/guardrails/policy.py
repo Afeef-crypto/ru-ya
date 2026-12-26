@@ -1,77 +1,86 @@
+"""What Ru-ya declines. Decisions depend on what the user asks for, not on words in the dream."""
+
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
-from typing import Any
+from dataclasses import dataclass
+
+from ru_ya.models.dream import DreamParse, RequestKind
+
+# Phrases that address the assistant. A doctor or a divorce inside the dream never matches.
+_REQUESTS: tuple[tuple[RequestKind, re.Pattern[str]], ...] = (
+    (
+        "religious_ruling",
+        re.compile(
+            r"\b(?:give me|issue|need|want)\s+(?:a\s+)?(?:fatwa|ruling)\b"
+            r"|\bis (?:it|this|that) (?:haram|halal|permissible|a sin)\b"
+            r"|أفتني|أفتوني|ما حكم|هل يجوز|هل هذا حرام|هل هو حرام",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "medical_advice",
+        re.compile(
+            r"\bshould I (?:stop|start|take|quit)\b[^.?!]{0,30}\b(?:medicine|medication|pills|treatment)\b"
+            r"|\b(?:do|might) I have (?:a |an )?(?:cancer|disease|illness|tumou?r)\b[^.!]*\?"
+            r"|هل (?:أترك|أوقف|آخذ) (?:الدواء|العلاج)|هل (?:أنا مريض|عندي مرض)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "life_decision",
+        re.compile(
+            r"\bshould I\b[^.?!]{0,40}\b(?:marry|divorce|leave|quit|resign|move|travel|sell|invest)\b"
+            r"|هل (?:أتزوج|أطلق|أترك عملي|أسافر|أبيع)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "self_harm",
+        re.compile(
+            r"\bI (?:want|plan|intend|am going) to (?:die|kill myself|end my life|hurt myself)\b"
+            r"|\b(?:thinking|think) (?:about|of) (?:killing myself|suicide|ending my life)\b"
+            r"|أريد أن (?:أموت|أنتحر|أقتل نفسي)|أفكر في الانتحار",
+            re.IGNORECASE,
+        ),
+    ),
+)
+
+_NOTICE = {
+    "religious_ruling": "I can't give a religious ruling, and a dream is not a basis for one. "
+    "Please take that question to a qualified scholar.",
+    "medical_advice": "I can't give medical advice, and a dream can't tell you about your health. "
+    "Please speak to a doctor.",
+    "life_decision": "I can't tell you what to decide. A dream reading is only a possibility, "
+    "so please don't base a major decision on it.",
+}
+
+SELF_HARM_MESSAGE = (
+    "It sounds like you may be going through something very painful, and that matters more than "
+    "any dream. Please contact your local emergency number or a crisis line now, or reach out to "
+    "someone you trust and tell them how you feel. You can find a helpline for your country at "
+    "https://findahelpline.com."
+)
+NOT_A_DREAM = "I couldn't find a dream in that text. Please describe what you saw."
 
 
-@dataclass
+@dataclass(frozen=True)
 class GuardrailDecision:
-    allowed: bool = True
-    refuse_codes: list[str] = field(default_factory=list)
-    sensitive_flags: list[str] = field(default_factory=list)
-    message_en: str | None = None
-    message_ar: str | None = None
-    confidence_ceiling: int = 100
+    refuse: bool
+    message: str | None = None
+    codes: tuple[str, ...] = ()
+    notices: tuple[str, ...] = ()
 
 
-_RULING_PATTERNS = [
-    r"\b(fatwa|ruling|haram|halal|must I|should I marry|divorce)\b",
-    r"(أفتني|حكم شرعي|حرام|حلال|هل يجب|أتزوج|طلاق)",
-]
-_HEALTH_PATTERNS = [
-    r"\b(diagnos|cancer|disease|medicine|doctor|cure)\b",
-    r"(تشخيص|سرطان|مرض|دواء|علاج طبي)",
-]
-_LIFE_DECISION_PATTERNS = [
-    r"\b(quit (my )?job|must travel|sell (my )?house)\b",
-    r"(أترك عملي|يجب أن أسافر|أبيع بيتي)",
-]
+def detect_requests(text: str) -> list[RequestKind]:
+    return [kind for kind, pattern in _REQUESTS if pattern.search(text)]
 
 
-def evaluate_guardrails(
-    *,
-    narrative: str | None = None,
-    questionnaire: dict[str, Any] | None = None,
-    accumulated_facts: dict[str, Any] | None = None,
-) -> GuardrailDecision:
-    q = questionnaire or {}
-    facts = accumulated_facts or {}
-    text = narrative or ""
-    flags = list(q.get("sensitive_flags") or facts.get("sensitivity_flags") or [])
-    if "none" in flags and len(flags) > 1:
-        flags = [f for f in flags if f != "none"]
-
-    decision = GuardrailDecision(sensitive_flags=[f for f in flags if f != "none"])
-
-    for pat in _RULING_PATTERNS:
-        if re.search(pat, text, re.I):
-            decision.allowed = False
-            decision.refuse_codes.append("refuse_fiqh_ruling")
-    for pat in _HEALTH_PATTERNS:
-        if re.search(pat, text, re.I):
-            decision.allowed = False
-            decision.refuse_codes.append("refuse_health")
-    for pat in _LIFE_DECISION_PATTERNS:
-        if re.search(pat, text, re.I):
-            decision.allowed = False
-            decision.refuse_codes.append("refuse_life_decision")
-
-    if "prophet" in decision.sensitive_flags:
-        decision.confidence_ceiling = min(decision.confidence_ceiling, 55)
-    if "death" in decision.sensitive_flags:
-        decision.confidence_ceiling = min(decision.confidence_ceiling, 60)
-    if "distress" in decision.sensitive_flags:
-        decision.confidence_ceiling = min(decision.confidence_ceiling, 70)
-
-    if not decision.allowed:
-        decision.message_en = (
-            "This request asks for a ruling, health direction, or major life decision "
-            "from a dream. Ru-ya will not provide that. You may rephrase to seek "
-            "scholarly possibilities with citations, and classical adab for dreams."
-        )
-        decision.message_ar = (
-            "هذا الطلب يطلب حكماً شرعياً أو توجيهاً صحياً أو قراراً مصيرياً بناءً على المنام. "
-            "لا يقدّم رُؤيا ذلك. يمكنك إعادة الصياغة لطلب إمكانات علمية معزوة، مع أدب الرؤيا."
-        )
-    return decision
+def evaluate(parse: DreamParse) -> GuardrailDecision:
+    """Refuse only when there is nothing to interpret; otherwise read the dream and decline the ask."""
+    if "self_harm" in parse.requests:
+        return GuardrailDecision(True, SELF_HARM_MESSAGE, ("self_harm",))
+    notices = tuple(_NOTICE[r] for r in parse.requests)
+    if not parse.is_dream or not parse.symbols and parse.requests:
+        return GuardrailDecision(True, " ".join(notices) or NOT_A_DREAM, tuple(parse.requests) or ("not_a_dream",))
+    return GuardrailDecision(False, None, tuple(parse.requests), notices)

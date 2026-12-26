@@ -7,13 +7,12 @@ import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { FlowSteps } from "@/components/FlowSteps";
 import { DreamNarrativeField } from "@/components/DreamNarrativeField";
-import { saveQuestionnaire, submitDream } from "@/lib/api";
+import { isGone, saveQuestionnaire, submitDream } from "@/lib/api";
 import type { Questionnaire } from "@/lib/api-types";
 import {
   DREAM_TIME,
   DREAMER_STATE,
   REPETITION,
-  SENSITIVE_FLAGS,
   WAKING_EMOTION,
 } from "@/lib/labels";
 
@@ -23,7 +22,6 @@ const DEFAULT: Questionnaire = {
   repetition: "once",
   waking_emotion: "confusion",
   locale_context: "",
-  sensitive_flags: ["none"],
 };
 
 export default function IntakePage({
@@ -51,7 +49,7 @@ export default function IntakePage({
       setPhase("dream");
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Could not save answers";
-      if (/session not found/i.test(msg)) {
+      if (isGone(err)) {
         router.replace("/begin");
         return;
       }
@@ -74,7 +72,7 @@ export default function IntakePage({
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Could not submit dream";
-      if (/session not found/i.test(msg)) {
+      if (isGone(err)) {
         router.replace("/begin");
         return;
       }
@@ -93,10 +91,10 @@ export default function IntakePage({
           <>
             <header className="page-intro">
               <p className="eyebrow">Step 1 · Context</p>
-              <h1>Predefined questions</h1>
+              <h1>About you and the night</h1>
               <p className="lead">
-                These answers shape retrieval and caution. There are no wrong choices —
-                pick what fits best.
+                The books read the same dream differently depending on who saw it and when.
+                Pick what fits best.
               </p>
             </header>
 
@@ -166,32 +164,16 @@ export default function IntakePage({
               </fieldset>
 
               <fieldset>
-                <legend>Life or locale context (optional)</legend>
+                <legend>Anything going on in your life? (optional)</legend>
                 <input
                   type="text"
                   value={form.locale_context ?? ""}
                   onChange={(e) =>
                     setForm({ ...form, locale_context: e.target.value })
                   }
-                  placeholder="e.g. exam season, travel, family matter…"
+                  placeholder="e.g. exams, travelling, newly married"
+                  maxLength={500}
                 />
-              </fieldset>
-
-              <fieldset>
-                <legend>Any sensitive themes?</legend>
-                <select
-                  value={form.sensitive_flags[0] ?? "none"}
-                  onChange={(e) =>
-                    setForm({ ...form, sensitive_flags: [e.target.value] })
-                  }
-                  required
-                >
-                  {SENSITIVE_FLAGS.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
               </fieldset>
 
               <div className="row page-actions">
@@ -210,10 +192,13 @@ export default function IntakePage({
               <p className="eyebrow">Step 2 · Dream</p>
               <h1>Describe what you saw</h1>
               <p className="lead">
-                Type in the box, or tap the mic to record — tap again and your words are
-                written into the same field. First mic use downloads a small on-device
-                speech model. English or Arabic is fine; the reading comes back in English
-                with Arabic citations.
+                Type in the box, or tap the mic to record and tap it again to stop; your words are written
+                into the same field. The first use of the mic downloads a small speech model to your device.
+                English or Arabic is fine. The reading comes back in English, with the Arabic beside it.
+              </p>
+              <p className="lead">
+                What happened matters more than what you saw: say who did what, colours, places,
+                and how it ended. If you&apos;re not sure of something, leave it out.
               </p>
             </header>
 
@@ -234,7 +219,7 @@ export default function IntakePage({
                   className="btn-primary"
                   disabled={busy || !narrative.trim()}
                 >
-                  {busy ? "Submitting…" : "Continue"}
+                  {busy ? "Reading your dream…" : "Continue"}
                 </button>
                 <button
                   type="button"
@@ -249,7 +234,7 @@ export default function IntakePage({
           </>
         )}
 
-        {error ? <p className="error">{error}</p> : null}
+        {error ? <p className="error" role="alert">{error}</p> : null}
       </main>
       <SiteFooter />
     </div>

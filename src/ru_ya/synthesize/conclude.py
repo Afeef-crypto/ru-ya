@@ -1,669 +1,441 @@
-"""Draft cite-or-abstain conclusions grounded in source excerpts."""
+"""Assemble the reading. Meanings come only from matched rules; prose is checked against them."""
 
 from __future__ import annotations
 
-import json
+import copy
+import logging
 import re
-from typing import Any
+from collections import Counter
 
+from ru_ya.knowledge import translate as english
+from ru_ya.knowledge.books import SCHOOLS
+from ru_ya.knowledge.hadith import adab_for, assess_nature, narrations
+from ru_ya.knowledge.rules import Rule
+from ru_ya.knowledge.store import RuleStore
+from ru_ya.knowledge.witness import independent_books
+from ru_ya.llm.client import LLMClient, LLMError
 from ru_ya.models.conclusion import (
-    Claim,
-    ClassificationResult,
+    Citation,
     ConclusionPayload,
-    Disagreement,
-    EvidenceItem,
+    ConditionResult,
+    OverviewSentence,
+    Strength,
+    SymbolReading,
 )
-from ru_ya.models.dream import DreamGraph
-from ru_ya.models.retrieval import EvidenceMatrix, MergedHit, RetrievalResult
-from ru_ya.retrieve.excerpt_quality import (
-    clean_excerpt,
-    english_surface_gloss,
-    is_mostly_arabic,
-    is_usable_excerpt,
-    snip_at_boundary,
-)
-from ru_ya.verify.confidence import score_confidence
+from ru_ya.models.dream import DreamParse, Questionnaire
+from ru_ya.reason.match import Match
 
-_SYMBOL_MIRRORS: dict[str, tuple[str, ...]] = {
-    "house": ("بيت", "منزل", "دار", "house", "home", "palace"),
-    "store": ("سوق", "دكان", "متجر", "store", "shop", "market"),
-    "friends": ("صديق", "أصدقاء", "زميل", "friend", "friends"),
-    "darkness": ("ظلام", "ظلمة", "dark", "darkness"),
-    "lost": ("ضائع", "تائه", "حيران", "lost", "confused"),
-    "snake": ("حية", "ثعبان", "snake"),
-    "water": ("ماء", "نهر", "بحر", "water", "river", "sea"),
-    "marriage": ("زواج", "نكاح", "زوجة", "زوج", "marriage", "wedding", "spouse"),
-    "family": ("أهل", "أسرة", "family"),
-    "child": ("ولد", "طفل", "ابن", "بنت", "child", "son", "daughter"),
-    "classmate": ("صديق", "زميل", "classmate", "friend"),
+log = logging.getLogger(__name__)
+
+MAX_APPLIES, MAX_GENERAL, MAX_OPEN = 4, 3, 2  # per school, so that no school crowds out another
+MAX_EXAMPLES = 2  # answers given to one dreamer, all schools together
+# Shown only when the dream itself meets the rule, never volunteered as "it could also mean".
+_NOT_VOLUNTEERED = {"sexual", "slavery", "sectarian"}
+
+GRAVE_ONLY = (
+    "The meanings the books give for this are grave ones. They are folded below, and you can leave them closed. "
+    "They are possibilities the authors recorded, not a prediction about you or anyone you know."
+)
+AGAINST_MOOD = (
+    "A general meaning names no circumstances, and your dream felt good to you. Interpreters judge a dream by its "
+    "circumstances, so take an unwelcome general meaning only as background."
+)
+ONE_DREAMER = (
+    "An answer the interpreter gave one person about their own circumstances. Another person with the same dream "
+    "could be told something else, so this is an example and not the meaning of your dream."
+)
+NOTHING_TO_TELL = (
+    "Nothing the books say as a rule fits this dream. What is listed below are answers interpreters gave one "
+    "particular person about a similar dream. They are examples, not a reading of yours."
+)
+ABSTAIN = (
+    "None of the books Ru-ya holds say anything about this dream as you described it, "
+    "so there is no reading to offer. Ru-ya does not fill the gap with a guess."
+)
+
+
+def conclude(
+    *,
+    parse: DreamParse,
+    matches: list[Match],
+    store: RuleStore,
+    questionnaire: Questionnaire | None,
+    client: LLMClient | None,
+    notices: tuple[str, ...] = (),
+    judged: bool = True,
+) -> ConclusionPayload:
+    readings = _readings(parse, matches, store, questionnaire)
+    _add_english(readings, matches, store, client)
+    shown = [c for r in readings for c in (*r.applies, *r.general)]
+    nature = assess_nature(questionnaire, parse)
+    adab = adab_for(questionnaire)
+    used = dict.fromkeys([*(i.narration_id for i in nature.indicators), *adab.rule_ids])
+    payload = ConclusionPayload(
+        abstained=not shown,
+        degraded=parse.degraded or not judged,
+        message=None if shown else ABSTAIN,
+        notices=list(notices),
+        readings=readings,
+        unmatched=_unmatched(parse, readings),
+        nature=nature,
+        adab=adab,
+        narrations=[narrations()[n] for n in used],
+        strength=_strength(parse, matches, readings, store, judged),
+    )
+    if shown:
+        payload.overview = _overview(parse, readings, client)
+        told = {i for s in payload.overview for i in s.rule_ids}
+        cautioned = [c.rule_id for c in shown if c.caution and c.rule_id in told]
+        if cautioned:
+            payload.overview.append(OverviewSentence(text=AGAINST_MOOD, rule_ids=cautioned))
+    return payload
+
+
+def _readings(
+    parse: DreamParse, matches: list[Match], store: RuleStore, questionnaire: Questionnaire | None
+) -> list[SymbolReading]:
+    pleasant = questionnaire is not None and questionnaire.waking_emotion in ("joy", "calm")
+    out = []
+    facts = {f.fact_id: f for f in parse.facts}
+    for sym in sorted(parse.symbols, key=lambda s: not s.central):
+        mine = [m for m in matches if m.symbol == sym.symbol]
+        groups = {"applies": [], "general": [], "open": []}
+        for m in sorted(mine, key=lambda m: _rank(m, store)):
+            if m.verdict != "applies" and (
+                store.source(m.rule).one_dreamer or _NOT_VOLUNTEERED & set(m.rule.flags)
+            ):
+                continue
+            if m.verdict in groups:
+                groups[m.verdict].append(m)
+        # "It would apply if" helps only when part of the rule already fits.
+        groups["open"] = [m for m in groups["open"] if m.met]
+        if not any(groups.values()):
+            continue
+        counted = {k: [m.rule for m in v if not store.source(m.rule).one_dreamer] for k, v in groups.items()}
+        backing = counted["applies"] or counted["general"]
+        out.append(
+            SymbolReading(
+                symbol=sym.symbol,
+                user_quote=sym.quote,
+                central=sym.central,
+                applies=[_cite(m, facts, store) for m in _per_school(groups["applies"], MAX_APPLIES, store)],
+                general=[
+                    _cite(m, facts, store, pleasant=pleasant)
+                    for m in _per_school(groups["general"], MAX_GENERAL, store)
+                ],
+                open=[_cite(m, facts, store) for m in _per_school(groups["open"], MAX_OPEN, store)],
+                independent_sources=independent_books(backing) if backing else 0,
+                agreement=_agreement(backing),
+            )
+        )
+    return out
+
+
+def _add_english(
+    readings: list[SymbolReading], matches: list[Match], store: RuleStore, client: LLMClient | None
+) -> None:
+    """Translate what is about to be shown and has no English yet. Only text of the books is sent, never the dream."""
+    missing = [c for r in readings for c in (*r.applies, *r.general, *r.open) if c.quote_en is None]
+    if not missing or store.translations is None:
+        return
+    wanted = {c.rule_id for c in missing}
+    rules = {m.rule.rule_id: m.rule for m in matches if m.rule.rule_id in wanted}
+    if client is not None and client.enabled:
+        english.translate(client, list(rules.values()), store.translations, workers=2)
+    done = english.load(store.translations)
+    for c in missing:
+        # The card's quotation is tidied for display, so look up the book's own text.
+        if text := done.get(english.key(rules[c.rule_id].quote)):
+            c.quote_en, c.machine_translated = text, True
+
+
+def _rank(match: Match, store: RuleStore) -> tuple[bool, int, int]:
+    source = store.source(match.rule)
+    return source.one_dreamer, source.tier, -match.met
+
+
+def _per_school(matches: list[Match], limit: int, store: RuleStore) -> list[Match]:
+    count: Counter[str] = Counter()
+    out = []
+    for m in _distinct(matches):
+        source = store.source(m.rule)
+        group = "one dreamer" if source.one_dreamer else source.school
+        count[group] += 1
+        if count[group] <= (MAX_EXAMPLES if source.one_dreamer else limit):
+            out.append(m)
+    return out
+
+
+def _distinct(matches: list[Match]) -> list[Match]:
+    """Drop repeats: the same copied passage giving the same symbol the same verdict."""
+    seen, out = set(), []
+    for m in matches:
+        key = (m.rule.witness_id or m.rule.rule_id, m.rule.symbol, m.rule.polarity, len(m.rule.conditions))
+        if key not in seen:
+            seen.add(key)
+            out.append(m)
+    return out
+
+
+def _agreement(rules: list[Rule]) -> str:
+    if not rules:
+        return "none"
+    if {"good", "bad"} <= {r.polarity for r in rules}:
+        return "differ"
+    return "agree" if independent_books(rules) > 1 else "single"
+
+
+_SPACED_STOP = re.compile(r"\s+([.،؛:؟])")  # a typing habit of the digital texts
+
+
+def _cite(match: Match, facts: dict, store: RuleStore, *, pleasant: bool = False) -> Citation:
+    rule, book, source = match.rule, store.book(match.rule.book_id), store.source(match.rule)
+    conditions = []
+    for cond, status, ev in zip(rule.conditions, match.statuses, match.evidence):
+        cited = [facts[i] for i in ev.split(",")] if ev else []
+        because = " / ".join(dict.fromkeys(f.quote or f.text for f in cited)) or None
+        conditions.append(
+            ConditionResult(text=cond.text, status=status, because=because)
+        )
+    return Citation(
+        rule_id=rule.rule_id, symbol=rule.symbol, meaning=rule.meaning, conditions=conditions,
+        polarity=rule.polarity, quote=_SPACED_STOP.sub(r"\1", rule.quote), quote_en=rule.quote_en,
+        machine_translated=rule.machine_translated, evidence=rule.evidence,
+        locator=book.locate(rule.page), edition=book.edition, url=book.link(rule.page),
+        title=book.title, title_en=book.title_en, genre=book.genre, author_en=book.author_en, reliability_tier=source.tier,
+        school=source.school, school_label=SCHOOLS[source.school], reported_from=source.reported_from,
+        one_dreamer=source.one_dreamer,
+        author_note=book.author_note, attribution_note=book.attribution_note, grave=rule.grave,
+        caution=ONE_DREAMER if source.one_dreamer else AGAINST_MOOD if pleasant and rule.polarity == "bad" else None,
+    )
+
+
+def _unmatched(parse: DreamParse, readings: list[SymbolReading]) -> list[str]:
+    covered = {r.symbol for r in readings if r.applies or r.general}
+    return [s.symbol for s in parse.symbols if s.central and s.symbol not in covered]
+
+
+def _strength(
+    parse: DreamParse, matches: list[Match], readings: list[SymbolReading], store: RuleStore, judged: bool
+) -> Strength:
+    central = [s.symbol for s in parse.symbols if s.central] or [s.symbol for s in parse.symbols]
+    by_symbol = {r.symbol: r for r in readings}
+    specific = sum(
+        1 for s in central if s in by_symbol and any(not c.one_dreamer for c in by_symbol[s].applies)
+    )
+    any_hit = any(not c.one_dreamer for r in readings for c in (*r.applies, *r.general))
+    if central and specific == len(central):
+        match = "strong"
+    elif specific:
+        match = "partial"
+    else:
+        match = "weak" if any_hit else "none"
+
+    backing = [
+        m.rule for m in matches
+        if m.symbol in central and m.verdict == ("applies" if specific else "general")
+        and not store.source(m.rule).one_dreamer
+    ]
+    open_near = [m for m in matches if m.verdict == "open" and m.met and m.symbol in central]
+    if parse.degraded or not judged or not parse.facts:
+        detail = "sparse"
+    else:
+        detail = "partial" if open_near else "complete"
+    return Strength(
+        match=match,
+        agreement=_agreement(backing),
+        independent_sources=independent_books(backing) if backing else 0,
+        detail=detail,
+    )
+
+
+# --- overview prose ---------------------------------------------------------------------
+
+WRITER = """You write a short overview of what Islamic sources say about one dream.
+
+You get the dream's facts and a list of SOURCES (S1, S2, ...), each a meaning a book gives and why it fits. \
+Write 2 to 4 plain English sentences for the dreamer.
+- Every sentence reports one or more sources and lists their labels ("S1"). No sentence without a source.
+- Say only what the sources say. Do not add psychology, advice, reassurance, or links between symbols that no \
+source makes.
+- Each sentence must stand alone if the others are removed: name the author or, for the Qur'an and hadith, the \
+person who gave that interpretation; do not open with "He also".
+- Report, never predict: "al-Nābulsī reads this as...", "is taken to mean...", not "you will...".
+- Take the sources in the order given: the Qur'an and authentic hadith first, then the scholars, dream manuals last.
+- A Qur'an or hadith source records how one particular dream was interpreted. Say whose, as the source does: "In an \
+authentic hadith, the Prophet ﷺ interpreted milk he drank in a dream as knowledge". Never say that he or the \
+Qur'an interprets THIS dream.
+- A source marked "dream manual" ranks below the others. Call it a dream manual, and name its author's school \
+("the Sufi author al-Nābulsī"). If a source is "reporting from" someone, say so.
+- Lead with sources whose conditions the dream met. Use general meanings only for what is left.
+- If sources disagree, say so plainly.
+- No sentence about the sources themselves (how many there are, that they are general or conditional).
+- Do not quote Arabic, name yourself, or mention "S1" in the text."""
+
+_LABELS = re.compile(r"\s*[(\[]\s*S\d+(?:\s*(?:,|;|and|&)\s*S\d+)*\s*[)\]]")
+
+WRITER_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["sentences"],
+    "properties": {
+        "sentences": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["text", "sources"],
+                "properties": {
+                    "text": {"type": "string"},
+                    "sources": {"type": "array", "items": {"type": "string"}},
+                },
+            },
+        }
+    },
 }
 
 
-def synthesize_conclusion(
-    *,
-    graph: DreamGraph,
-    retrieval: RetrievalResult,
-    matrix: EvidenceMatrix,
-    accumulated_facts: dict[str, Any] | None = None,
-    confidence_ceiling: int = 100,
-    language: str = "en",
-    narrative: str | None = None,
-) -> ConclusionPayload:
-    facts = accumulated_facts or {}
-    language = "en" if language != "ar" else "ar"
-    narrative = narrative or facts.get("narrative")
+def _writer_schema(labels: list[str]) -> dict:
+    """Sources can only be cited by label: a writer that cites them by author loses every sentence."""
+    schema = copy.deepcopy(WRITER_SCHEMA)
+    schema["properties"]["sentences"]["items"]["properties"]["sources"]["items"]["enum"] = labels
+    return schema
 
-    confidence = score_confidence(
-        graph=graph,
-        retrieval=retrieval,
-        matrix=matrix,
-        accumulated_facts=facts,
-        confidence_ceiling=confidence_ceiling,
-    )
 
-    quality_hits = _filter_quality_hits(retrieval.hits)
-    symbol_relevant = _hits_touching_symbols(graph, quality_hits)
-    display_hits = _rank_evidence_hits(graph, quality_hits, symbol_relevant)
-    evidence_items = [_to_evidence(h, graph) for h in display_hits]
-    evidence_items = _translate_evidence(evidence_items)
-    classification = _classify(graph, retrieval)
-    adab_hit = _pick_adab_hit(quality_hits)
+CHECKER = """You check a text against its sources. For each numbered sentence decide whether EVERYTHING it \
+claims is stated by the sources listed for it. It is unsupported if it adds a meaning, a cause, advice, a \
+prediction about the reader, a stronger certainty, or a wrong attribution. Rewording is fine."""
 
-    # Thin symbol match → lower effective confidence for the UI
-    if not symbol_relevant and confidence.score > 55:
-        confidence.score = min(confidence.score, 55)
+CHECKER_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["verdicts"],
+    "properties": {
+        "verdicts": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["sentence", "supported"],
+                "properties": {"sentence": {"type": "integer"}, "supported": {"type": "boolean"}},
+            },
+        }
+    },
+}
 
-    if confidence.breakdown.evidence_coverage < 0.08 or not quality_hits:
-        return ConclusionPayload(
-            classification=classification,
-            conclusion_md=_abstain_text(language),
-            claims=[],
-            disagreements=[],
-            confidence=confidence,
-            gaps=list(facts.get("unknown_slots") or graph.missing_slots),
-            evidence=evidence_items,
-            abstained=True,
-            adab=_adab_block(adab_hit, language),
+
+def _overview(
+    parse: DreamParse, readings: list[SymbolReading], client: LLMClient | None
+) -> list[OverviewSentence]:
+    # General meanings of background details (the bed in "she was ill in bed") stay in the list below.
+    main = [r for r in readings if r.central and (r.applies or r.general)] or readings
+    cites = [c for r in readings for c in _told(r, with_general=r in main)]
+    cites.sort(key=lambda c: c.reliability_tier)
+    grave = [c for c in cites if c.grave]
+    cites = [c for c in cites if not c.grave]
+    if not cites and not grave:
+        return [OverviewSentence(text=NOTHING_TO_TELL, rule_ids=[])]
+    if not cites:
+        return [OverviewSentence(text=GRAVE_ONLY, rule_ids=[c.rule_id for c in grave])]
+    fallback = _plain_overview(readings, {c.rule_id for c in cites})
+    if client is None or not client.enabled:
+        return fallback
+    labels = {f"S{i}": c for i, c in enumerate(cites, 1)}
+    lines = {k: _source_line(c) for k, c in labels.items()}
+    facts = "\n".join(f"- {f.text}" for f in parse.facts) or "- (no further detail)"
+    try:
+        raw = client.chat_json(
+            system=WRITER, user=f"DREAM\n{facts}\n\nSOURCES\n" + "\n".join(f"{k}: {v}" for k, v in lines.items()),
+            schema=_writer_schema(list(labels)), name="overview", max_tokens=1500,
         )
-
-    claims: list[Claim] = []
-    disagreements: list[Disagreement] = []
-    seen_snips: set[str] = set()
-    for cluster in matrix.clusters:
-        cluster_hits = [
-            h
-            for h in quality_hits
-            if h.chunk_id in cluster.hit_ids and is_usable_excerpt(h.text_original)
+        drafts = [
+            (_LABELS.sub("", s["text"]).strip(), [x for x in s["sources"] if x in labels])
+            for s in raw.get("sentences") or []
         ]
-        cites = list(
-            dict.fromkeys(_cite_label(h) for h in cluster_hits if _cite_label(h))
+        drafts = [d for d in drafts if d[0] and d[1]]
+        if not drafts:
+            return fallback
+        listing = "\n\n".join(
+            f"{i}. {text}\n" + "\n".join(f"   source: {lines[k]}" for k in keys)
+            for i, (text, keys) in enumerate(drafts, 1)
         )
-        if not cites:
-            continue
-        text = _claim_from_hits(
-            claim_key=cluster.claim_key,
-            relation=cluster.relation,
-            notes=cluster.notes,
-            hits=cluster_hits,
-            language=language,
-            evidence_items=evidence_items,
+        checked = client.chat_json(
+            system=CHECKER, user=listing, schema=CHECKER_SCHEMA, name="check", max_tokens=1000
         )
-        snip_key = _claim_snip_key(cluster_hits)
-        if snip_key and snip_key in seen_snips and not cluster.claim_key.startswith(
-            "symbol:"
-        ):
-            continue
-        if snip_key:
-            seen_snips.add(snip_key)
-        claims.append(Claim(text=text, citation_ids=cites))
-        if cluster.relation in ("disagree", "qualify") or cluster.downranked:
-            disagreements.append(
-                Disagreement(
-                    claim_key=cluster.claim_key,
-                    summary=cluster.notes
-                    or "Sources qualify or condition this interpretation.",
-                    citation_ids=cites,
-                )
-            )
-
-    conclusion_md = _draft_markdown(
-        language=language,
-        classification=classification,
-        claims=claims,
-        disagreements=disagreements,
-        confidence_score=confidence.score,
-        graph=graph,
-        narrative=narrative,
-        hits=display_hits,
-        symbol_relevant=symbol_relevant,
-        evidence_items=evidence_items,
-    )
-    conclusion_md = _maybe_llm_interpret(
-        draft_md=conclusion_md,
-        claims=claims,
-        evidence_items=evidence_items,
-        classification=classification,
-        graph=graph,
-        facts=facts,
-        narrative=narrative,
-        symbol_relevant=bool(symbol_relevant),
-    )
-
-    return ConclusionPayload(
-        classification=classification,
-        conclusion_md=conclusion_md,
-        claims=claims,
-        disagreements=disagreements,
-        confidence=confidence,
-        gaps=list(facts.get("unknown_slots") or graph.missing_slots),
-        evidence=evidence_items,
-        abstained=False,
-        adab=_adab_block(adab_hit, language),
-    )
-
-
-def _filter_quality_hits(hits: list[MergedHit]) -> list[MergedHit]:
-    return [h for h in hits if is_usable_excerpt(h.text_original)]
-
-
-def _rank_evidence_hits(
-    graph: DreamGraph,
-    quality_hits: list[MergedHit],
-    symbol_relevant: list[MergedHit],
-) -> list[MergedHit]:
-    preferred_ids = {h.chunk_id for h in symbol_relevant}
-    ranked = sorted(
-        quality_hits,
-        key=lambda h: (
-            1 if h.chunk_id in preferred_ids else 0,
-            float(h.score or 0.0),
-            float(h.semantic or 0.0),
-            len(clean_excerpt(h.text_original)),
-        ),
-        reverse=True,
-    )
-    if preferred_ids:
-        primary = [h for h in ranked if h.chunk_id in preferred_ids][:6]
-        secondary = [h for h in ranked if h.chunk_id not in preferred_ids][:2]
-        return primary + secondary
-    return ranked[:6]
-
-
-def _cite_label(hit: MergedHit) -> str:
-    title = (hit.metadata or {}).get("document_title")
-    if title:
-        short = str(title)
-        if len(short) > 72:
-            short = short[:69] + "…"
-        page = (hit.metadata or {}).get("page")
-        return f"{short}" + (f" p.{page}" if page is not None else "")
-    return hit.cite_key or hit.citation_id or hit.chunk_id
-
-
-def _matched_symbols(graph: DreamGraph, hit: MergedHit) -> list[str]:
-    blob = clean_excerpt(hit.text_original).lower()
-    matched: list[str] = []
-    for sym in graph.symbols or []:
-        key = sym.lower()
-        if key in blob:
-            matched.append(sym)
-            continue
-        mirrors = _SYMBOL_MIRRORS.get(key, ())
-        if any(m.lower() in blob for m in mirrors):
-            matched.append(sym)
-    return matched
-
-
-def _relevance_note(graph: DreamGraph, hit: MergedHit) -> str:
-    matched = _matched_symbols(graph, hit)
-    if matched:
-        return f"Relevant context I found for: {', '.join(matched[:4])}."
-    tags = hit.metadata.get("topic_tags") or []
-    if any(t in ("adab", "taxonomy", "classification") for t in tags):
-        return "Relevant context I found on dream etiquette / classification."
-    blob = hit.text_original.lower()
-    if any(k in blob for k in ("seek refuge", "يستعذ", "تعوذ", "فليبصق")):
-        return "Relevant context I found on dream etiquette (adab)."
-    return "Secondary context — only use if it clearly fits your scene."
-
-
-def _to_evidence(hit: MergedHit, graph: DreamGraph) -> EvidenceItem:
-    meta = hit.metadata or {}
-    cleaned = clean_excerpt(hit.text_original)
-    display = snip_at_boundary(cleaned, limit=900)
-    gloss = english_surface_gloss(cleaned)
-    return EvidenceItem(
-        citation_id=hit.citation_id,
-        cite_key=hit.cite_key,
-        excerpt=display,
-        gloss_en=gloss,
-        relevance_note=_relevance_note(graph, hit),
-        reliability_tier=hit.reliability_tier,
-        hadith_grade=hit.hadith_grade,
-        author=hit.author,
-        title=meta.get("document_title") or meta.get("title"),
-        source_scope=hit.source_scope,
-        pending_scholar_review=hit.pending_scholar_review,
-        volume=meta.get("volume"),
-        page=str(meta["page"]) if meta.get("page") is not None else None,
-    )
-
-
-def _translate_evidence(items: list[EvidenceItem]) -> list[EvidenceItem]:
-    """Ensure Arabic excerpts get a real English translation via LLM when needed."""
-    need: list[tuple[int, str]] = []
-    for i, ev in enumerate(items):
-        if not is_mostly_arabic(ev.excerpt):
-            if not ev.gloss_en:
-                ev.gloss_en = english_surface_gloss(ev.excerpt) or snip_at_boundary(
-                    ev.excerpt, limit=280
-                )
-            continue
-        # Already have a real translation (not the placeholder)
-        if ev.gloss_en and not ev.gloss_en.startswith("Classical Arabic passage"):
-            continue
-        need.append((i, ev.excerpt))
-
-    if not need:
-        return items
-
-    try:
-        from ru_ya.llm.client import get_llm_client
-
-        client = get_llm_client()
-        if not client.enabled:
-            for i, _ in need:
-                items[i].gloss_en = (
-                    "English translation unavailable (LLM not configured). "
-                    "Arabic quotation is shown below."
-                )
-            return items
-    except Exception:  # noqa: BLE001
-        return items
-
-    payload = [{"i": i, "ar": text[:700]} for i, text in need[:8]]
-    prompt = (
-        "Translate each Arabic dream-interpretation excerpt into clear English. "
-        "Return ONLY JSON: {\"translations\":[{\"i\":0,\"en\":\"...\"},...]}. "
-        "Translate faithfully; do not invent dream meanings.\n\n"
-        f"{json.dumps(payload, ensure_ascii=False)}"
-    )
-    try:
-        raw = client.chat(
-            [
-                {
-                    "role": "system",
-                    "content": "You translate classical Arabic tabir excerpts into English.",
-                },
-                {"role": "user", "content": prompt},
-            ],
-            max_tokens=1600,
-            temperature=0.1,
-        )
-        data = _parse_json_object(raw)
-        for row in data.get("translations") or []:
-            idx = int(row["i"])
-            en = str(row.get("en") or "").strip()
-            if 0 <= idx < len(items) and en:
-                items[idx].gloss_en = en
-    except Exception:  # noqa: BLE001
-        for i, _ in need:
-            if not items[i].gloss_en:
-                items[i].gloss_en = (
-                    "Could not translate this passage automatically. "
-                    "Arabic quotation is shown below."
-                )
-    return items
-
-
-def _parse_json_object(raw: str) -> dict[str, Any]:
-    text = (raw or "").strip()
-    if text.startswith("```"):
-        text = re.sub(r"^```(?:json)?\s*", "", text)
-        text = re.sub(r"\s*```$", "", text)
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError:
-        m = re.search(r"\{.*\}", text, re.S)
-        if m:
-            return json.loads(m.group(0))
-        raise
-
-
-def _pick_adab_hit(hits: list[MergedHit]) -> MergedHit | None:
-    for h in hits:
-        tags = h.metadata.get("topic_tags") or []
-        blob = h.text_original.lower()
-        if (
-            "adab" in tags
-            or "فليبصق" in h.text_original
-            or "seek refuge" in blob
-            or "يستعذ" in h.text_original
-            or "تعوذ" in h.text_original
-        ):
-            return h
-    return None
-
-
-def _hits_touching_symbols(graph: DreamGraph, hits: list[MergedHit]) -> list[MergedHit]:
-    if not graph.symbols:
-        return []
-    return [h for h in hits if _matched_symbols(graph, h)]
-
-
-def _classify(graph: DreamGraph, retrieval: RetrievalResult) -> ClassificationResult:
-    emotion = (graph.dreamer_context or {}).get("waking_emotion")
-    if emotion in ("fear", "distress"):
-        return ClassificationResult(ruya=0.15, hulm=0.55, hadith_al_nafs=0.30, label="hulm")
-    if (graph.dreamer_context or {}).get("dream_time") == "last_third_night":
-        return ClassificationResult(ruya=0.45, hulm=0.20, hadith_al_nafs=0.35, label="uncertain")
-    return ClassificationResult(ruya=0.25, hulm=0.25, hadith_al_nafs=0.50, label="hadith_al_nafs")
-
-
-def _adab_block(hit: MergedHit | None, language: str) -> dict[str, Any]:
-    if hit is None:
-        return {"text": "", "citation_ids": []}
-    if language == "ar":
-        text = (
-            "إن كانت الرؤيا مما يُسرّ فليحمد الله، وإن كانت مما يكره "
-            "فليتعوذ بالله وليبصق عن يساره ثلاثاً ولا يحدّث بها على وجه يضر — حسب ما ورد في النصوص."
-        )
-    else:
-        text = (
-            "For a pleasing dream, give thanks to Allah. For a disliked dream, "
-            "seek refuge with Allah, spit lightly to the left three times, and do not narrate it "
-            "in a harmful way — per the relevant narrations I found."
-        )
-    return {
-        "text": text,
-        "citation_ids": [_cite_label(hit)],
-    }
-
-
-def _claim_snip_key(hits: list[MergedHit]) -> str:
-    if not hits:
-        return ""
-    return snip_at_boundary(clean_excerpt(hits[0].text_original), limit=160).lower()
-
-
-def _english_snip_for_hit(
-    hit: MergedHit, evidence_items: list[EvidenceItem]
-) -> str:
-    for ev in evidence_items:
-        if ev.citation_id and ev.citation_id == hit.citation_id and ev.gloss_en:
-            if not ev.gloss_en.startswith("Classical Arabic") and not ev.gloss_en.startswith(
-                "Could not translate"
-            ) and not ev.gloss_en.startswith("English translation unavailable"):
-                return snip_at_boundary(ev.gloss_en, limit=360)
-        label = _cite_label(hit)
-        if ev.title and ev.title in label and ev.gloss_en:
-            if is_mostly_arabic(ev.excerpt):
-                return snip_at_boundary(ev.gloss_en, limit=360)
-    cleaned = clean_excerpt(hit.text_original)
-    if is_mostly_arabic(cleaned):
-        return ""
-    return snip_at_boundary(cleaned, limit=360)
-
-
-def _claim_from_hits(
-    *,
-    claim_key: str,
-    relation: str,
-    notes: str | None,
-    hits: list[MergedHit],
-    language: str,
-    evidence_items: list[EvidenceItem],
-) -> str:
-    best = hits[0] if hits else None
-    snip = _english_snip_for_hit(best, evidence_items) if best else ""
-    if not snip and best:
-        snip = snip_at_boundary(clean_excerpt(best.text_original), limit=360)
-    src = _cite_label(best) if best else "the source I found"
-
-    if claim_key.startswith("symbol:"):
-        symbol = claim_key.split(":", 1)[1]
-        base = (
-            f"Regarding «{symbol}» in your dream, relevant context I found ({src}) "
-            f"suggests a conditional reading"
-        )
-        if snip:
-            base += f': "{snip}"'
-        if relation != "agree":
-            base += " — with qualification among sources"
-        if notes:
-            base += f" ({notes})"
-        return base + "."
-
-    return (
-        f"On dream etiquette / classification, relevant context I found ({src}) "
-        f'states: "{snip}".'
-    )
-
-
-def _dream_summary(graph: DreamGraph, narrative: str | None) -> str:
-    parts: list[str] = []
-    if narrative:
-        parts.append(f'You described: "{snip_at_boundary(narrative, limit=420)}"')
-    scene_bits: list[str] = []
-    if graph.people:
-        scene_bits.append(
-            "people: " + ", ".join(p.label for p in graph.people if p.label)
-        )
-    if graph.setting.place_detail:
-        scene_bits.append(f"place: {graph.setting.place_detail}")
-    if graph.actions:
-        scene_bits.append("actions: " + ", ".join(graph.actions))
-    if graph.symbols:
-        scene_bits.append("symbols: " + ", ".join(graph.symbols))
-    if scene_bits:
-        parts.append("Parsed scene — " + "; ".join(scene_bits) + ".")
-    ctx = graph.dreamer_context or {}
-    bits = []
-    if ctx.get("dream_time"):
-        bits.append(f"time={ctx['dream_time']}")
-    if ctx.get("waking_emotion"):
-        bits.append(f"waking emotion={ctx['waking_emotion']}")
-    if ctx.get("dreamer_state"):
-        bits.append(f"state={ctx['dreamer_state']}")
-    if bits:
-        parts.append("Context: " + "; ".join(bits) + ".")
-    return " ".join(parts) if parts else "Your dream narrative was received."
-
-
-def _draft_markdown(
-    *,
-    language: str,
-    classification: ClassificationResult,
-    claims: list[Claim],
-    disagreements: list[Disagreement],
-    confidence_score: int,
-    graph: DreamGraph,
-    narrative: str | None,
-    hits: list[MergedHit],
-    symbol_relevant: list[MergedHit],
-    evidence_items: list[EvidenceItem],
-) -> str:
-    del language  # English product default
-
-    lines = [
-        "## Interpretation (scholarly possibility — not certainty)",
-        "",
-        "### Your dream (as understood)",
-        _dream_summary(graph, narrative),
-        "",
-        f"**Suggested classification:** `{classification.label}` "
-        f"(confidence {confidence_score}/100). This is a cautious label, not a ruling.",
-        "",
-        "### What this may mean",
+    except LLMError as exc:
+        log.error("Overview prose unavailable, listing meanings instead: %s", exc)
+        return fallback
+    ok = {v["sentence"] for v in checked.get("verdicts") or [] if v["supported"]}
+    kept = [
+        OverviewSentence(text=text, rule_ids=[labels[k].rule_id for k in keys])
+        for i, (text, keys) in enumerate(drafts, 1)
+        if i in ok
     ]
+    kept = list({tuple(sorted(s.rule_ids)): s for s in reversed(kept)}.values())[::-1]  # the same source told twice
+    # If checking removed what was said about a symbol, restate its best rule plainly instead of losing it.
+    told = {i for s in kept for i in s.rule_ids}
+    for r in readings:
+        ids = {c.rule_id for c in (r.applies or r.general)}
+        if r.central and not ids & told:
+            kept += [s for s in fallback if ids & set(s.rule_ids)]
+    return kept or fallback
 
-    if symbol_relevant:
-        lines.append(
-            "Here is a cautious reading tied to elements of **your** account and the "
-            "sources below — not a definitive ruling:"
-        )
-        # Scene-first bullets from graph
-        if graph.people:
-            lines.append(
-                "- **People:** "
-                + ", ".join(p.label for p in graph.people)
-                + " — classical writers often treat companions in a dream as reflecting "
-                "waking associations, influence, or concerns about those relationships; "
-                "sectarian identity in a dream is usually read as a waking-life cue, not "
-                "as a sectarian fatwa from the dream itself."
+
+def _told(reading: SymbolReading, *, with_general: bool) -> list[Citation]:
+    """What the overview says about one symbol. The cards below it always show every school.
+
+    A lower-ranked source is told only when it fits more of the dream than all those above it. A general meaning is
+    told when nothing specific is, or when only a dream manual is specific and a higher source speaks generally.
+    """
+    applies = _leading(reading.applies)
+    general = [c for c in _leading(reading.general) if c.caution is None or not applies] if with_general else []
+    if applies:
+        general = [c for c in general if c.reliability_tier <= 2 < min(a.reliability_tier for a in applies)]
+    return applies + general
+
+
+def _leading(cites: list[Citation]) -> list[Citation]:
+    out: list[Citation] = []
+    for tier in sorted({c.reliability_tier for c in cites if not c.one_dreamer}):
+        most = max((_met(c) for c in out), default=-1)
+        out += [c for c in cites if c.reliability_tier == tier and not c.one_dreamer and _met(c) > most]
+    return out
+
+
+def _met(c: Citation) -> int:
+    return sum(x.status == "met" for x in c.conditions)
+
+
+def _source_line(c: Citation) -> str:
+    met = "; ".join(x.text for x in c.conditions if x.status == "met")
+    why = f"because: {met}" if met else "general meaning, no condition"
+    verse = f", citing {c.evidence}" if c.evidence else ""
+    said = f", reporting from {c.reported_from}" if c.reported_from else ""
+    kind = f", {c.genre}" if c.school != "revelation" else ""
+    return f"[{c.author_en}, {_WRITER_SCHOOL[c.school]}{kind}{said}{verse}] {c.symbol} -> {c.meaning} ({why})"
+
+
+_WRITER_SCHOOL = {
+    "revelation": "revelation", "salafi": "Salafi scholar", "sunni": "Sunni author", "sufi": "Sufi author",
+    "unverified": "author not verified",
+}
+
+
+def _who(c: Citation) -> str:
+    if c.school == "revelation":
+        return c.author_en
+    said = f", reporting from {c.reported_from}" if c.reported_from else ""
+    return f"{c.author_en} ({_WRITER_SCHOOL[c.school]}{said})"
+
+
+def _plain_overview(readings: list[SymbolReading], tellable: set[str]) -> list[OverviewSentence]:
+    """Direct restatement of the best source per symbol; needs no model and no checking."""
+    out = []
+    for r in readings:
+        best = [c for c in (*r.applies, *r.general) if c.rule_id in tellable][:1]
+        for c in best:
+            meaning = c.meaning.rstrip(".")
+            out.append(
+                OverviewSentence(text=f"On the {r.symbol}, {_who(c)}: {meaning}.", rule_ids=[c.rule_id])
             )
-        if graph.setting.place_detail or "store" in graph.symbols:
-            lines.append(
-                "- **Stopping at a store / shop:** may signal a pause, provision, or an "
-                "ordinary worldly stop amid a larger journey — only if a source below "
-                "speaks to markets/shops; otherwise keep this as a scene detail, not a ruling."
-            )
-        if "lost" in graph.symbols or "darkness" in graph.symbols or "confusion" in (
-            graph.emotions or []
-        ):
-            lines.append(
-                "- **Feeling in the dark / confused:** often aligned with uncertainty or "
-                "incomplete knowledge in waking life (حديث النفس), especially with distress on waking."
-            )
-        if "being_led" in graph.actions or "traveling" in graph.actions:
-            lines.append(
-                "- **Being led to an unfamiliar place:** can indicate following others' "
-                "direction — weigh whether that guidance felt trustworthy in the dream and in life."
-            )
-        lines.append("")
-        lines.append("### Source support (why)")
-        for c in claims[:5]:
-            lines.append(f"- {c.text}")
-    else:
-        lines.append(
-            "I could **not** find clear classical passages that name the same concrete "
-            "symbols as your dream (friends, store, being led, confusion). "
-            "So Ru-ya will **not** invent a specific symbolic meaning."
-        )
-        lines.append("")
-        lines.append(
-            "What I *can* say from general dream etiquette / classification in the sources:"
-        )
-        for c in claims[:3]:
-            lines.append(f"- {c.text}")
-        if not claims and hits:
-            for h in hits[:2]:
-                gloss = ""
-                for ev in evidence_items:
-                    if ev.citation_id == h.citation_id and ev.gloss_en:
-                        gloss = ev.gloss_en
-                        break
-                bit = gloss or snip_at_boundary(clean_excerpt(h.text_original), limit=240)
-                lines.append(f"- From {_cite_label(h)}: \"{bit}\"")
-
-    if disagreements:
-        lines.extend(["", "### Disagreement / qualification"])
-        for d in disagreements:
-            lines.append(f"- {d.claim_key}: {d.summary}")
-
-    if _active_sensitivity(graph):
-        lines.extend(
-            [
-                "",
-                "### Caution",
-                "Sensitivity flags require careful wording; this is not a fatwa, "
-                "medical advice, or a judgment on people or sects.",
-            ]
-        )
-
-    lines.extend(
-        [
-            "",
-            "### Bottom line",
-            (
-                "Treat the reading above as a **possibility** grounded in the relevant "
-                "context I found. Where sources are silent on your exact scene, Ru-ya stops."
-                if symbol_relevant
-                else "Because symbol-matched evidence is thin, the honest conclusion is "
-                "uncertainty — plus adab for a distressing dream — not a forced interpretation."
-            ),
-        ]
-    )
-    return "\n".join(lines)
-
-
-def _active_sensitivity(graph: DreamGraph) -> list[str]:
-    return [f for f in (graph.sensitivity_flags or []) if f and f != "none"]
-
-
-def _maybe_llm_interpret(
-    *,
-    draft_md: str,
-    claims: list[Claim],
-    evidence_items: list[EvidenceItem],
-    classification: ClassificationResult,
-    graph: DreamGraph,
-    facts: dict[str, Any],
-    narrative: str | None,
-    symbol_relevant: bool,
-) -> str:
-    try:
-        from ru_ya.llm.client import get_llm_client
-
-        client = get_llm_client()
-        if not client.enabled:
-            return draft_md
-    except Exception:  # noqa: BLE001
-        return draft_md
-
-    evidence_brief = "\n".join(
-        f"- [{e.title or e.cite_key}] note={e.relevance_note}\n"
-        f"  EN: {(e.gloss_en or '')[:400]}\n"
-        f"  AR/source: {e.excerpt[:280]}"
-        for e in evidence_items[:8]
-    )
-    system = (
-        "You are Ru-ya. Write a clear English INTERPRETATION of THIS user's dream.\n"
-        "Structure with markdown:\n"
-        "## Interpretation (scholarly possibility — not certainty)\n"
-        "### Your dream (as understood)\n"
-        "### What this may mean\n"
-        "### Source support (why)\n"
-        "### Bottom line\n"
-        "Rules:\n"
-        "- Speak to the user's actual scenes (people, places, feelings) in plain English.\n"
-        "- Every meaning claim must point to a named book/source from the evidence.\n"
-        "- If evidence is only adab/taxonomy, say you cannot give a specific symbol meaning.\n"
-        "- Do NOT invent symbols not in the dream. Do NOT issue fatwas about sects.\n"
-        "- Never say 'retrieved'. Prefer 'relevant context I found'.\n"
-        "- Keep Arabic out of the main explanation; English only (sources section is separate).\n"
-        f"- symbol_relevant={symbol_relevant}. Classification={classification.label}."
-    )
-    user = (
-        f"Dream narrative:\n{narrative or '(not provided)'}\n\n"
-        f"Parsed graph: {graph.model_dump()}\n"
-        f"Facts: {facts}\n"
-        f"Claims:\n" + "\n".join(f"- {c.text}" for c in claims) + "\n\n"
-        f"Evidence (use EN translations):\n{evidence_brief}\n\n"
-        f"Draft to improve:\n{draft_md}\n"
-    )
-    try:
-        polished = client.chat(
-            [
-                {"role": "system", "content": system},
-                {"role": "user", "content": user},
-            ],
-            max_tokens=1400,
-            temperature=0.25,
-        ).strip()
-        return polished or draft_md
-    except Exception:  # noqa: BLE001
-        return draft_md
-
-
-def _abstain_text(language: str) -> str:
-    if language == "ar":
-        return (
-            "لم أجد من المصادر ما يكفي لصياغة تفسير معزو. "
-            "لا نختلق معنى خارج الأدلة. يمكنك إضافة تفاصيل أو رفع مصدر خاص بالجلسة."
-        )
-    return (
-        "## Interpretation (scholarly possibility — not certainty)\n\n"
-        "I could not find enough relevant context to draft a cited interpretation of your dream. "
-        "Ru-ya will not invent meanings. You may add details or try again with clearer symbols."
-    )
+    return out[:4]

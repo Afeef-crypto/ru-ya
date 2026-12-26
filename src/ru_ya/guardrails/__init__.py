@@ -1,3 +1,3 @@
-from ru_ya.guardrails.policy import GuardrailDecision, evaluate_guardrails
+from ru_ya.guardrails.policy import GuardrailDecision, evaluate
 
-__all__ = ["GuardrailDecision", "evaluate_guardrails"]
+__all__ = ["GuardrailDecision", "evaluate"]

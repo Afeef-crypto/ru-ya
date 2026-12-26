@@ -20,7 +20,7 @@ export const metadata: Metadata = {
     template: "%s · Ru-ya",
   },
   description:
-    "Cite-or-abstain Islamic dream reading: structured intake, classical sources, English explanation with Arabic citations.",
+    "Compares a dream with the Qur'an, authentic hadith, the scholars and the classical dream books, with the Arabic, English and reference for every meaning.",
 };
 
 export default function RootLayout({

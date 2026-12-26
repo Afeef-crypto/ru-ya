@@ -1,18 +1,12 @@
-/** Mirrors FastAPI / Pydantic contracts — keep in sync with docs/API.md */
+/** Mirrors the Pydantic models in src/ru_ya/models. */
 
 export type SessionState =
   | "created"
   | "questionnaire_complete"
-  | "dream_submitted"
   | "awaiting_followups"
   | "ready_to_conclude"
-  | "retrieving"
-  | "verifying"
-  | "drafting"
   | "concluded"
-  | "refused"
-  | "expired"
-  | "purged";
+  | "refused";
 
 export interface Questionnaire {
   dreamer_state: string;
@@ -20,66 +14,131 @@ export interface Questionnaire {
   repetition: string;
   waking_emotion: string;
   locale_context?: string | null;
-  sensitive_flags: string[];
 }
 
 export interface FollowUpQuestion {
   slot: string;
   prompt_en: string;
   prompt_ar: string;
+  options: { value: string; label_en: string; label_ar: string }[];
 }
 
 export interface SessionSnapshot {
   id: string;
   state: SessionState;
   language: string;
-  questionnaire: Partial<Questionnaire>;
-  accumulated_facts: Record<string, unknown>;
+  understood: string[];
   follow_up_round: number;
-  max_follow_up_rounds: number;
-  retain: boolean;
-  expires_at?: string | null;
-  guardrail_flags: string[];
   pending_follow_ups: FollowUpQuestion[];
+  expires_at: string;
 }
 
-export interface ConfidenceBreakdown {
-  evidence_coverage: number;
-  source_agreement: number;
-  fact_completeness: number;
-  tier_quality: number;
-  sensitivity_penalty: number;
+export type Agreement = "agree" | "differ" | "single" | "none";
+
+export interface Citation {
+  rule_id: string;
+  symbol: string;
+  meaning: string;
+  conditions: {
+    text: string;
+    status: "met" | "contradicted" | "unknown";
+    because: string | null;
+  }[];
+  polarity: "good" | "bad" | "mixed" | "neutral";
+  quote: string;
+  quote_en: string | null;
+  /** False for the published translations of the Qur'an and hadith. */
+  machine_translated: boolean;
+  /** The verse the scholar cites. */
+  evidence: string | null;
+  /** "vol. 12, p. 220", or the verse or hadith number. */
+  locator: string | null;
+  edition: string | null;
+  /** Where the verse or hadith can be read online. */
+  url: string | null;
+  title: string;
+  title_en: string;
+  author_en: string;
+  /** 1 is revelation; higher numbers rank lower. */
+  reliability_tier: number;
+  school: "revelation" | "salafi" | "sunni" | "sufi" | "unverified";
+  school_label: string;
+  /** Whom the book is quoting, if not its author. */
+  reported_from: string | null;
+  one_dreamer: boolean;
+  author_note: string | null;
+  caution: string | null;
+  attribution_note: string | null;
+  grave: boolean;
+}
+
+export interface SymbolReading {
+  symbol: string;
+  user_quote: string;
+  central: boolean;
+  applies: Citation[];
+  general: Citation[];
+  open: Citation[];
+  independent_sources: number;
+  agreement: Agreement;
 }
 
 export interface ConclusionPayload {
-  classification: {
-    ruya: number;
-    hulm: number;
-    hadith_al_nafs: number;
-    label: string;
-  };
-  adab: { text?: string; citation_ids?: string[] };
-  conclusion_md: string;
-  claims: { text: string; citation_ids: string[] }[];
-  disagreements: { claim_key: string; summary: string; citation_ids: string[] }[];
-  confidence: { score: number; breakdown: ConfidenceBreakdown };
-  gaps: string[];
-  evidence: {
-    citation_id?: string | null;
-    cite_key?: string | null;
-    excerpt: string;
-    gloss_en?: string | null;
-    relevance_note?: string | null;
-    reliability_tier?: number | null;
-    hadith_grade?: string | null;
-    author?: string | null;
-    title?: string | null;
-    source_scope: "curated" | "user";
-    pending_scholar_review: boolean;
-    page?: string | null;
-  }[];
   abstained: boolean;
-  guardrail_flags: string[];
+  refused: boolean;
+  degraded: boolean;
+  message: string | null;
+  notices: string[];
+  overview: { text: string; rule_ids: string[] }[];
+  readings: SymbolReading[];
+  unmatched: string[];
+  nature: {
+    label: "glad_tidings" | "disliked_dream" | "own_thoughts" | "uncertain";
+    indicators: { points_to: string; because: string; narration_id: string }[];
+  };
+  adab: { text: string; rule_ids: string[] } | null;
+  narrations: {
+    narration_id: string;
+    reference: string;
+    grade: string;
+    text_ar: string;
+    text_en: string;
+  }[];
+  strength: {
+    match: "strong" | "partial" | "weak" | "none";
+    agreement: Agreement;
+    independent_sources: number;
+    detail: "complete" | "partial" | "sparse";
+  };
+}
+
+export interface SourceInfo {
+  book_id: string;
+  /** 1 is revelation; higher numbers rank lower. */
+  rank: number;
+  school: Citation["school"];
+  school_label: string;
+  author_en: string;
+  died_hijri: number | null;
+  title_en: string;
+  title: string;
+  genre: string;
+  edition: string | null;
+  author_note: string | null;
+  attribution_note: string | null;
+  license: string | null;
+  source_url: string | null;
+  /** 0 when the book is known but has not been read yet. */
+  interpretations: number;
+  examples: number;
+  symbols: number;
+  reported: { who: string; interpretations: number }[];
+}
+
+export interface SourceList {
+  total: number;
+  ranking_basis: string;
+  sources: SourceInfo[];
 }
 
 export const API_BASE =

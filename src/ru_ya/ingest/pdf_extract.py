@@ -7,7 +7,6 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-
 _ARABIC_RE = re.compile(r"[\u0600-\u06FF]")
 # Poppler + Tesseract: never rasterize an entire book in one call (OOM / multi-hour hang).
 _OCR_BATCH_SIZE = 4
@@ -239,8 +238,8 @@ def _ocr_pages(
 ) -> dict[int, str]:
     """OCR selected 1-indexed pages in small batches. Requires pdf2image + pytesseract."""
     try:
-        from pdf2image import convert_from_path
         import pytesseract
+        from pdf2image import convert_from_path
     except ImportError:
         warnings.append(
             "OCR skipped: install pdf2image, pytesseract, and system Tesseract (ara+eng)"

@@ -1,6 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { SiteFooter } from "@/components/SiteFooter";
+import { SiteHeader } from "@/components/SiteHeader";
+import { errorText } from "@/lib/api";
 import { API_BASE } from "@/lib/api-types";
 
 type Book = {
@@ -20,10 +23,10 @@ type Job = {
   status: "queued" | "running" | "completed" | "failed" | "cancelled";
   tier: number;
   result?: {
-    chunks?: number;
+    rules?: number;
+    failed_passages?: number;
     pages_extracted?: number;
     used_ocr?: boolean;
-    pageindex?: boolean;
   };
   progress?: {
     stage?: string;
@@ -46,12 +49,14 @@ export default function IngestPortalPage() {
   const [maxPages, setMaxPages] = useState<string>("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [folder, setFolder] = useState<string | null>(null);
 
   const loadBooks = useCallback(async () => {
     const res = await fetch(`${API_BASE}/ingest/books`);
-    if (!res.ok) throw new Error(await res.text());
+    if (!res.ok) throw new Error(await errorText(res));
     const data = await res.json();
     setBooks(data.books ?? []);
+    setFolder(data.corpus_root ?? "");
   }, []);
 
   const loadJobs = useCallback(async () => {
@@ -128,7 +133,7 @@ export default function IngestPortalPage() {
           max_pages: maxPages ? Number(maxPages) : null,
         }),
       });
-      if (!res.ok) throw new Error(await res.text());
+      if (!res.ok) throw new Error(await errorText(res));
       clearSelected();
       await loadJobs();
     } catch (e) {
@@ -145,7 +150,7 @@ export default function IngestPortalPage() {
       const res = await fetch(`${API_BASE}/ingest/jobs/cancel-active`, {
         method: "POST",
       });
-      if (!res.ok) throw new Error(await res.text());
+      if (!res.ok) throw new Error(await errorText(res));
       await loadJobs();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Cancel failed");
@@ -159,19 +164,17 @@ export default function IngestPortalPage() {
   );
 
   return (
-    <main className="ingest-main">
-      <header className="ingest-header">
-        <div>
-          <p className="eyebrow">Admin</p>
-          <h1>Ingest portal</h1>
-          <p className="lead">
-            Select curated books, queue them sequentially or in parallel, and
-            watch OCR → PageIndex → embeddings land in the knowledge base.
-          </p>
-        </div>
-        <a className="ghost-link" href="/begin">
-          ← Begin reading
-        </a>
+    <div className="page-shell">
+    <SiteHeader />
+    <main className="page-main ingest-main">
+      <header className="page-intro">
+        <p className="eyebrow">Add books</p>
+        <h1>Turn a PDF into interpretations</h1>
+        <p className="lead">
+          Choose books from your own folder. Each goes from page text to interpretations checked against
+          the Arabic. They are filed as &ldquo;Author not verified&rdquo;, rank 6. This works only on the
+          computer Ru-ya runs on, and uses your language-model credit.
+        </p>
       </header>
 
       <section className="panel controls">
@@ -253,7 +256,7 @@ export default function IngestPortalPage() {
             Stop queue
           </button>
         </div>
-        {error ? <p className="error">{error}</p> : null}
+        {error ? <p className="error" role="alert">{error}</p> : null}
       </section>
 
       <section className="panel">
@@ -272,22 +275,30 @@ export default function IngestPortalPage() {
                   {book.author ?? "Unknown author"} · {book.collection}
                 </span>
               </span>
-              <span className="badge">tier {book.tier}</span>
+              <span className="badge">rank {book.tier}</span>
               <span className="badge">
                 {(book.size_bytes / (1024 * 1024)).toFixed(1)} MB
               </span>
             </label>
           ))}
           {!visible.length ? (
-            <p className="muted">No books match this filter.</p>
+            <p className="muted">
+              {folder === null
+                ? "The list of books could not be loaded yet."
+                : !folder
+                  ? "No book folder is set. Put its path in RUYA_CORPUS_ROOT in the .env file and restart the server."
+                  : books.length
+                    ? "No books match this filter."
+                    : `No PDFs were found in ${folder}.`}
+            </p>
           ) : null}
         </div>
       </section>
 
       <section className="panel">
-        <h2>Job queue</h2>
+        <h2>Queue</h2>
         {!jobs.length ? (
-          <p className="muted">No ingest jobs yet.</p>
+          <p className="muted">Nothing queued yet.</p>
         ) : (
           <div className="job-list">
             {jobs
@@ -301,8 +312,8 @@ export default function IngestPortalPage() {
                   <div className="book-main">
                     <strong>{job.title}</strong>
                     <span className="muted">
-                      {job.result?.chunks != null
-                        ? `${job.result.chunks} chunks · ${job.result.pages_extracted ?? "?"} pages`
+                      {job.result?.rules != null
+                        ? `${job.result.rules} rules · ${job.result.pages_extracted ?? "?"} pages`
                         : job.error ||
                           job.progress?.message ||
                           (job.status === "running"
@@ -314,7 +325,9 @@ export default function IngestPortalPage() {
                         ? ` · ${job.progress.pages_done ?? 0}/${job.progress.pages_total}`
                         : ""}
                       {job.result?.used_ocr ? " · OCR" : ""}
-                      {job.result?.pageindex ? " · PageIndex" : ""}
+                      {job.result?.failed_passages
+                        ? ` · ${job.result.failed_passages} passages failed`
+                        : ""}
                     </span>
                   </div>
                 </div>
@@ -323,5 +336,7 @@ export default function IngestPortalPage() {
         )}
       </section>
     </main>
+    <SiteFooter />
+    </div>
   );
 }

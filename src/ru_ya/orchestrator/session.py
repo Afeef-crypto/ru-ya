@@ -1,219 +1,174 @@
+"""One dream session, from questionnaire to reading. Sessions live in memory and expire."""
+
 from __future__ import annotations
 
+import threading
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
-from typing import Any, Iterator
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
-from ru_ya.guardrails.policy import evaluate_guardrails
+from ru_ya.guardrails.policy import evaluate
+from ru_ya.knowledge.store import RuleStore
+from ru_ya.llm.client import LLMClient
 from ru_ya.models.conclusion import ConclusionPayload
 from ru_ya.models.dream import (
-    DreamGraph,
+    DreamParse,
     DreamSubmit,
     FollowUpAnswers,
     FollowUpQuestion,
     Questionnaire,
 )
 from ru_ya.models.session import SessionCreate, SessionSnapshot, SessionState
-from ru_ya.parser.dream_parser import parse_dream_narrative
-from ru_ya.parser.slots import FOLLOWUP_CATALOG
-from ru_ya.retrieve.hybrid import HybridRetriever
-from ru_ya.synthesize.conclude import synthesize_conclusion
-from ru_ya.verify.cross_source import build_evidence_matrix
+from ru_ya.parser.dream_parser import parse_dream
+from ru_ya.reason.match import Match, find_candidates, judge
+from ru_ya.reason.questions import QuestionPlan, apply_answer, build_plan, record_answer
+from ru_ya.synthesize.conclude import conclude
+
+TTL = timedelta(hours=24)
+MAX_ROUNDS = 2
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
 
 
 @dataclass
 class SessionRecord:
     id: UUID
     language: str
-    retain: bool
-    owner_user_id: str | None
+    expires_at: datetime
     state: SessionState = SessionState.CREATED
-    questionnaire: dict[str, Any] = field(default_factory=dict)
-    accumulated_facts: dict[str, Any] = field(default_factory=dict)
-    follow_up_round: int = 0
-    max_follow_up_rounds: int = 3
-    pending_follow_ups: list[FollowUpQuestion] = field(default_factory=list)
-    narrative: str | None = None
-    dream_graph: DreamGraph | None = None
+    questionnaire: Questionnaire | None = None
+    parse: DreamParse | None = None
+    matches: list[Match] = field(default_factory=list)
+    plan: QuestionPlan = field(default_factory=QuestionPlan)
+    judged: bool = True
+    notices: tuple[str, ...] = ()
+    round: int = 0
+    pending: list[FollowUpQuestion] = field(default_factory=list)
     conclusion: ConclusionPayload | None = None
-    guardrail_flags: list[str] = field(default_factory=list)
-    turns: list[dict[str, Any]] = field(default_factory=list)
-    expires_at: datetime = field(
-        default_factory=lambda: datetime.now(timezone.utc) + timedelta(hours=24)
-    )
+    lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
 
 class InMemorySessionStore:
-    def __init__(self) -> None:
+    """Holds sessions until they are discarded or expire. Nothing is written to disk."""
+
+    def __init__(self, ttl: timedelta = TTL, clock: Callable[[], datetime] = _now) -> None:
         self._sessions: dict[UUID, SessionRecord] = {}
+        self._ttl = ttl
+        self._clock = clock
+        self._lock = threading.Lock()
 
     def create(self, body: SessionCreate) -> SessionRecord:
-        record = SessionRecord(
-            id=uuid4(),
-            language=body.language,
-            retain=body.retain,
-            owner_user_id=body.owner_user_id,
-        )
-        self._sessions[record.id] = record
+        self.purge_expired()
+        record = SessionRecord(id=uuid4(), language=body.language, expires_at=self._clock() + self._ttl)
+        with self._lock:
+            self._sessions[record.id] = record
         return record
 
     def get(self, session_id: UUID) -> SessionRecord | None:
+        self.purge_expired()
         return self._sessions.get(session_id)
 
     def delete(self, session_id: UUID) -> bool:
-        return self._sessions.pop(session_id, None) is not None
+        with self._lock:
+            return self._sessions.pop(session_id, None) is not None
+
+    def purge_expired(self) -> int:
+        now = self._clock()
+        with self._lock:
+            dead = [k for k, r in self._sessions.items() if r.expires_at <= now]
+            for k in dead:
+                del self._sessions[k]
+        return len(dead)
 
 
 class SessionOrchestrator:
     def __init__(
         self,
+        rules: RuleStore,
+        client: LLMClient | None = None,
         store: InMemorySessionStore | None = None,
-        retriever: HybridRetriever | None = None,
     ) -> None:
+        self.rules = rules
+        self.client = client
         self.store = store or InMemorySessionStore()
-        self.retriever = retriever or HybridRetriever()
 
     def create_session(self, body: SessionCreate) -> SessionSnapshot:
-        record = self.store.create(body)
-        self._add_turn(record, "system", "system", {"event": "created"})
-        return self._snapshot(record)
+        return self._snapshot(self.store.create(body))
 
     def save_questionnaire(self, session_id: UUID, questionnaire: Questionnaire) -> SessionSnapshot:
         record = self._require(session_id)
-        record.questionnaire = questionnaire.model_dump()
-        record.accumulated_facts["questionnaire"] = record.questionnaire
-        record.accumulated_facts["sensitivity_flags"] = questionnaire.sensitive_flags
-        record.state = SessionState.QUESTIONNAIRE_COMPLETE
-        self._add_turn(record, "user", "pre_q", record.questionnaire)
-        return self._snapshot(record)
+        with record.lock:
+            if record.state not in (SessionState.CREATED, SessionState.QUESTIONNAIRE_COMPLETE):
+                raise ValueError("The dream has already been submitted")
+            record.questionnaire = questionnaire
+            record.state = SessionState.QUESTIONNAIRE_COMPLETE
+            return self._snapshot(record)
 
     def submit_dream(self, session_id: UUID, body: DreamSubmit) -> SessionSnapshot:
         record = self._require(session_id)
-        if record.state not in {
-            SessionState.QUESTIONNAIRE_COMPLETE,
-            SessionState.AWAITING_FOLLOWUPS,
-            SessionState.READY_TO_CONCLUDE,
-        }:
-            if record.state == SessionState.CREATED:
-                raise ValueError("Complete the questionnaire before submitting a dream")
-
-        guard = evaluate_guardrails(
-            narrative=body.narrative,
-            questionnaire=record.questionnaire,
-            accumulated_facts=record.accumulated_facts,
-        )
-        if not guard.allowed:
-            record.state = SessionState.REFUSED
-            record.guardrail_flags = guard.refuse_codes
-            record.conclusion = ConclusionPayload(
-                conclusion_md=guard.message_en or "",
-                abstained=True,
-                guardrail_flags=guard.refuse_codes,
+        with record.lock:
+            if record.state != SessionState.QUESTIONNAIRE_COMPLETE:
+                raise ValueError(
+                    "Complete the questionnaire before submitting a dream"
+                    if record.state == SessionState.CREATED
+                    else "The dream has already been submitted"
+                )
+            parse = parse_dream(
+                body.narrative, questionnaire=record.questionnaire, store=self.rules, client=self.client
             )
-            self._add_turn(
-                record,
-                "assistant",
-                "system",
-                {"refused": True, "codes": guard.refuse_codes, "message": guard.message_en},
-            )
+            guard = evaluate(parse)
+            if guard.refuse:
+                record.state = SessionState.REFUSED
+                record.conclusion = ConclusionPayload(refused=True, message=guard.message)
+                return self._snapshot(record)
+            record.parse, record.notices = parse, guard.notices
+            self._match(record)
+            record.plan = build_plan(record.matches, parse, self.client)
+            self._ask_or_finish(record)
             return self._snapshot(record)
-
-        record.narrative = body.narrative
-        record.accumulated_facts["narrative"] = body.narrative
-        record.state = SessionState.DREAM_SUBMITTED
-        self._add_turn(record, "user", "dream", {"narrative": body.narrative})
-        graph = parse_dream_narrative(
-            body.narrative,
-            questionnaire=record.questionnaire,
-            prior_facts=record.accumulated_facts,
-            language=record.language,
-        )
-        return self._after_parse(record, graph, guard.confidence_ceiling)
 
     def answer_follow_ups(self, session_id: UUID, body: FollowUpAnswers) -> SessionSnapshot:
         record = self._require(session_id)
-        if record.state != SessionState.AWAITING_FOLLOWUPS:
-            raise ValueError("Session is not awaiting follow-ups")
+        with record.lock:
+            if record.state != SessionState.AWAITING_FOLLOWUPS or record.parse is None:
+                raise ValueError("Session is not awaiting follow-ups")
+            free_text = False
+            for question in record.pending:
+                value = (body.answers.get(question.slot) or "").strip()[:500]
+                probe = record.plan.find(question.slot)
+                if not value or probe is None:
+                    continue
+                if not apply_answer(probe, value, record.matches, record.parse):
+                    record_answer(record.parse, question.prompt_en, value)
+                    free_text = True
+            if free_text:  # only the user's own wording needs judging again
+                undecided = [m for m in record.matches if m.verdict == "open"]
+                record.judged &= judge(undecided, record.parse, self.client)
+            record.round += 1
+            self._ask_or_finish(record)
+            return self._snapshot(record)
 
-        answers = dict(record.accumulated_facts.get("follow_up_answers") or {})
-        answers.update({k: v for k, v in body.answers.items() if v is not None})
-        record.accumulated_facts["follow_up_answers"] = answers
-        record.follow_up_round += 1
-        self._add_turn(record, "user", "follow_up", {"answers": body.answers})
-
-        assert record.narrative is not None
-        graph = parse_dream_narrative(
-            record.narrative,
-            questionnaire=record.questionnaire,
-            prior_facts=record.accumulated_facts,
-            language=record.language,
-        )
-        # Drop slots just answered
-        graph.missing_slots = [s for s in graph.missing_slots if s not in answers]
-        return self._after_parse(record, graph, confidence_ceiling=100)
-
-    def conclude(self, session_id: UUID) -> Iterator[dict[str, Any]]:
+    def conclude(self, session_id: UUID) -> Iterator[dict]:
         record = self._require(session_id)
-        if record.state == SessionState.REFUSED:
-            yield {"event": "refused", "data": record.conclusion.model_dump() if record.conclusion else {}}
-            return
-        if record.state not in {
-            SessionState.READY_TO_CONCLUDE,
-            SessionState.AWAITING_FOLLOWUPS,
-            SessionState.DREAM_SUBMITTED,
-            SessionState.CONCLUDED,
-        }:
-            raise ValueError(f"Cannot conclude from state {record.state}")
-
-        # If still awaiting but user forces conclude, mark unknowns
-        if record.dream_graph and record.dream_graph.missing_slots:
-            record.accumulated_facts["unknown_slots"] = list(record.dream_graph.missing_slots)
-
-        yield {"event": "parsing", "data": {"ok": True}}
-        graph = record.dream_graph or DreamGraph()
-        record.accumulated_facts["dream_graph"] = graph.model_dump()
-
-        guard = evaluate_guardrails(
-            narrative=record.narrative,
-            questionnaire=record.questionnaire,
-            accumulated_facts=record.accumulated_facts,
-        )
-        if not guard.allowed:
-            record.state = SessionState.REFUSED
-            yield {"event": "refused", "data": {"codes": guard.refuse_codes}}
-            return
-
-        record.state = SessionState.RETRIEVING
-        yield {"event": "retrieving", "data": {}}
-        retrieval = self.retriever.retrieve(
-            graph,
-            owner_user_id=record.owner_user_id,
-            narrative=record.narrative,
-        )
-
-        record.state = SessionState.VERIFYING
-        yield {"event": "verifying", "data": {"hit_count": len(retrieval.hits)}}
-        matrix = build_evidence_matrix(retrieval, graph, record.accumulated_facts)
-
-        record.state = SessionState.DRAFTING
-        yield {"event": "drafting", "data": {}}
-        conclusion = synthesize_conclusion(
-            graph=graph,
-            retrieval=retrieval,
-            matrix=matrix,
-            accumulated_facts=record.accumulated_facts,
-            confidence_ceiling=guard.confidence_ceiling,
-            language=record.language,
-            narrative=record.narrative,
-        )
-        conclusion.guardrail_flags = list(
-            dict.fromkeys([*conclusion.guardrail_flags, *guard.sensitive_flags])
-        )
-        record.conclusion = conclusion
-        record.state = SessionState.CONCLUDED
-        self._add_turn(record, "assistant", "conclusion", conclusion.model_dump())
-        yield {"event": "done", "data": conclusion.model_dump()}
+        with record.lock:
+            if record.conclusion is not None:
+                event = "refused" if record.conclusion.refused else "done"
+                yield {"event": event, "data": record.conclusion.model_dump()}
+                return
+            if record.parse is None:
+                raise ValueError("Submit a dream first")
+            yield {"event": "drafting", "data": {"rules_compared": len(record.matches)}}
+            record.conclusion = conclude(
+                parse=record.parse, matches=record.matches, store=self.rules,
+                questionnaire=record.questionnaire, client=self.client,
+                notices=record.notices, judged=record.judged,
+            )
+            record.pending = []
+            record.state = SessionState.CONCLUDED
+        yield {"event": "done", "data": record.conclusion.model_dump()}
 
     def get(self, session_id: UUID) -> SessionSnapshot:
         return self._snapshot(self._require(session_id))
@@ -228,40 +183,16 @@ class SessionOrchestrator:
         if not self.store.delete(session_id):
             raise KeyError("Session not found")
 
-    def _after_parse(
-        self,
-        record: SessionRecord,
-        graph: DreamGraph,
-        confidence_ceiling: int,
-    ) -> SessionSnapshot:
-        _ = confidence_ceiling  # applied at conclude time
-        record.dream_graph = graph
-        record.accumulated_facts["dream_graph"] = graph.model_dump()
-        record.accumulated_facts["sensitivity_flags"] = graph.sensitivity_flags
+    def _match(self, record: SessionRecord) -> None:
+        assert record.parse is not None
+        record.matches = find_candidates(record.parse, self.rules)
+        record.judged = judge(record.matches, record.parse, self.client)
 
-        if (
-            graph.missing_slots
-            and record.follow_up_round < record.max_follow_up_rounds
-        ):
-            pending = [
-                FOLLOWUP_CATALOG[s]
-                for s in graph.missing_slots
-                if s in FOLLOWUP_CATALOG
-            ][:3]
-            record.pending_follow_ups = pending
-            record.state = SessionState.AWAITING_FOLLOWUPS
-            self._add_turn(
-                record,
-                "assistant",
-                "follow_up",
-                {"questions": [q.model_dump() for q in pending]},
-            )
-        else:
-            if graph.missing_slots:
-                record.accumulated_facts["unknown_slots"] = list(graph.missing_slots)
-            record.pending_follow_ups = []
-            record.state = SessionState.READY_TO_CONCLUDE
-        return self._snapshot(record)
+    def _ask_or_finish(self, record: SessionRecord) -> None:
+        record.pending = record.plan.next_round(record.matches) if record.round < MAX_ROUNDS else []
+        record.state = (
+            SessionState.AWAITING_FOLLOWUPS if record.pending else SessionState.READY_TO_CONCLUDE
+        )
 
     def _require(self, session_id: UUID) -> SessionRecord:
         record = self.store.get(session_id)
@@ -269,33 +200,14 @@ class SessionOrchestrator:
             raise KeyError("Session not found")
         return record
 
-    def _add_turn(
-        self,
-        record: SessionRecord,
-        role: str,
-        turn_type: str,
-        payload: dict[str, Any],
-    ) -> None:
-        record.turns.append(
-            {
-                "role": role,
-                "turn_type": turn_type,
-                "payload": payload,
-                "at": datetime.now(timezone.utc).isoformat(),
-            }
-        )
-
-    def _snapshot(self, record: SessionRecord) -> SessionSnapshot:
+    @staticmethod
+    def _snapshot(record: SessionRecord) -> SessionSnapshot:
         return SessionSnapshot(
             id=record.id,
             state=record.state,
             language=record.language,
-            questionnaire=record.questionnaire,
-            accumulated_facts=record.accumulated_facts,
-            follow_up_round=record.follow_up_round,
-            max_follow_up_rounds=record.max_follow_up_rounds,
-            retain=record.retain,
+            understood=[f.text for f in record.parse.facts if f.origin != "answer"] if record.parse else [],
+            follow_up_round=record.round,
+            pending_follow_ups=record.pending,
             expires_at=record.expires_at,
-            guardrail_flags=record.guardrail_flags,
-            pending_follow_ups=[q.model_dump() for q in record.pending_follow_ups],
         )

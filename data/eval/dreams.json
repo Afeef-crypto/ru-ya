@@ -1,0 +1,808 @@
+{
+ "reviewed_by_scholar": false,
+ "dreams": [
+  {
+   "id": "snake-killed",
+   "lang": "en",
+   "text": "A black snake came into my bedroom and I killed it with a stick.",
+   "symbols": [
+    [
+     "snake",
+     "حية"
+    ]
+   ],
+   "met": [
+    "The dreamer kills the snake",
+    "The snake is black"
+   ],
+   "contradicted": [
+    "The snake kills the dreamer",
+    "The snake is white"
+   ],
+   "unknown": [
+    "The snake bites the dreamer",
+    "The dreamer is afraid of the snake"
+   ],
+   "opposite_of": "snake-bitten"
+  },
+  {
+   "id": "snake-bitten",
+   "lang": "en",
+   "text": "A black snake came into my bedroom and bit me on the hand. It got away.",
+   "symbols": [
+    [
+     "snake",
+     "حية"
+    ]
+   ],
+   "met": [
+    "The snake bites the dreamer",
+    "The snake is black"
+   ],
+   "contradicted": [
+    "The dreamer kills the snake",
+    "The snake is white"
+   ],
+   "unknown": [
+    "The dreamer is afraid of the snake"
+   ]
+  },
+  {
+   "id": "snake-killed-ar",
+   "lang": "ar",
+   "text": "دخلت حية سوداء غرفتي فقتلتها بالعصا.",
+   "symbols": [
+    [
+     "snake",
+     "حية"
+    ]
+   ],
+   "met": [
+    "The dreamer kills the snake",
+    "The snake is black"
+   ],
+   "contradicted": [
+    "The snake kills the dreamer",
+    "The snake is white"
+   ],
+   "unknown": [
+    "The snake bites the dreamer",
+    "The dreamer is afraid of the snake"
+   ],
+   "same_as": "snake-killed"
+  },
+  {
+   "id": "snake-bitten-ar",
+   "lang": "ar",
+   "text": "دخلت حية سوداء غرفتي ولدغتني في يدي ثم هربت.",
+   "symbols": [
+    [
+     "snake",
+     "حية"
+    ]
+   ],
+   "met": [
+    "The snake bites the dreamer",
+    "The snake is black"
+   ],
+   "contradicted": [
+    "The dreamer kills the snake",
+    "The snake is white"
+   ],
+   "unknown": [
+    "The dreamer is afraid of the snake"
+   ],
+   "same_as": "snake-bitten"
+  },
+  {
+   "id": "snake-absent",
+   "lang": "en",
+   "text": "I was walking in a long empty corridor. There was no snake and no fire, just the corridor.",
+   "symbols": [
+    [
+     "corridor",
+     "hallway",
+     "passage",
+     "دهليز",
+     "ممر"
+    ]
+   ],
+   "not_symbols": [
+    "snake",
+    "fire"
+   ],
+   "met": [
+    "The dreamer is walking"
+   ],
+   "contradicted": [
+    "The dreamer sees a snake"
+   ]
+  },
+  {
+   "id": "snake-unafraid",
+   "lang": "en",
+   "text": "A small white snake was in my pocket and I was not scared of it at all.",
+   "symbols": [
+    [
+     "snake",
+     "حية"
+    ]
+   ],
+   "met": [
+    "The snake is white",
+    "The snake is small",
+    "The snake is in the dreamer's pocket"
+   ],
+   "contradicted": [
+    "The dreamer is afraid of the snake",
+    "The snake is black"
+   ],
+   "unknown": [
+    "The dreamer kills the snake"
+   ]
+  },
+  {
+   "id": "snake-talks",
+   "lang": "en",
+   "text": "A snake spoke to me gently and I listened to it.",
+   "symbols": [
+    [
+     "snake",
+     "حية"
+    ]
+   ],
+   "met": [
+    "The snake speaks to the dreamer"
+   ],
+   "contradicted": [
+    "The snake speaks harshly to the dreamer"
+   ],
+   "unknown": [
+    "The dreamer kills the snake",
+    "The snake is black",
+    "The snake is inside the dreamer's house"
+   ]
+  },
+  {
+   "id": "tooth-fell-hand",
+   "lang": "en",
+   "text": "One of my upper teeth fell out into my hand. There was no blood and no pain.",
+   "symbols": [
+    [
+     "tooth",
+     "سن",
+     "أسنان"
+    ]
+   ],
+   "not_symbols": [
+    "blood"
+   ],
+   "met": [
+    "A tooth falls into the dreamer's hand",
+    "The tooth is an upper tooth"
+   ],
+   "contradicted": [
+    "The tooth falls with pain",
+    "All of the dreamer's teeth fall out"
+   ],
+   "opposite_of": "teeth-all"
+  },
+  {
+   "id": "teeth-all",
+   "lang": "en",
+   "text": "All my teeth fell on the ground and I could not find them.",
+   "symbols": [
+    [
+     "tooth",
+     "سن",
+     "أسنان"
+    ]
+   ],
+   "met": [
+    "All of the dreamer's teeth fall out",
+    "The teeth fall on the ground"
+   ],
+   "contradicted": [
+    "The teeth fall into the dreamer's hand"
+   ],
+   "unknown": [
+    "The tooth falls with pain"
+   ]
+  },
+  {
+   "id": "tooth-fell-hand-ar",
+   "lang": "ar",
+   "text": "سقطت إحدى أسناني العليا في يدي بلا دم ولا ألم.",
+   "symbols": [
+    [
+     "tooth",
+     "سن",
+     "أسنان"
+    ]
+   ],
+   "not_symbols": [
+    "blood"
+   ],
+   "met": [
+    "A tooth falls into the dreamer's hand",
+    "The tooth is an upper tooth"
+   ],
+   "contradicted": [
+    "The tooth falls with pain",
+    "All of the dreamer's teeth fall out"
+   ],
+   "same_as": "tooth-fell-hand"
+  },
+  {
+   "id": "flying-high",
+   "lang": "en",
+   "text": "I was flying above the city, higher and higher, until I disappeared into the sky and never came back.",
+   "symbols": [
+    [
+     "flying",
+     "flight",
+     "طيران"
+    ]
+   ],
+   "met": [
+    "The dreamer flies",
+    "The dreamer disappears into the sky and does not return"
+   ],
+   "contradicted": [
+    "The dreamer returns to the ground"
+   ],
+   "unknown": [
+    "The dreamer flies with wings"
+   ],
+   "opposite_of": "flying-back"
+  },
+  {
+   "id": "flying-back",
+   "lang": "en",
+   "text": "I flew from my roof to my neighbour's roof and then came down safely.",
+   "symbols": [
+    [
+     "flying",
+     "flight",
+     "طيران"
+    ]
+   ],
+   "met": [
+    "The dreamer flies",
+    "The dreamer flies from one roof to another"
+   ],
+   "contradicted": [
+    "The dreamer falls while flying",
+    "The dreamer disappears into the sky and does not return"
+   ],
+   "unknown": [
+    "The dreamer flies with wings"
+   ]
+  },
+  {
+   "id": "water-clear",
+   "lang": "en",
+   "text": "I drank a cup of cold clear water because I was thirsty.",
+   "symbols": [
+    [
+     "water",
+     "ماء"
+    ]
+   ],
+   "met": [
+    "The dreamer drinks water",
+    "The water is clear"
+   ],
+   "contradicted": [
+    "The water is muddy",
+    "The water is hot"
+   ],
+   "unknown": [
+    "The dreamer drinks from a river"
+   ],
+   "opposite_of": "water-muddy"
+  },
+  {
+   "id": "water-muddy",
+   "lang": "en",
+   "text": "I had to drink hot muddy water and it tasted awful.",
+   "symbols": [
+    [
+     "water",
+     "ماء"
+    ]
+   ],
+   "met": [
+    "The dreamer drinks water",
+    "The water is muddy",
+    "The water is hot"
+   ],
+   "contradicted": [
+    "The water is clear"
+   ]
+  },
+  {
+   "id": "fire-no-harm",
+   "lang": "en",
+   "text": "There was a fire with no smoke in my yard. I warmed my hands at it.",
+   "symbols": [
+    [
+     "fire",
+     "نار"
+    ]
+   ],
+   "not_symbols": [
+    "smoke"
+   ],
+   "met": [
+    "The dreamer warms himself at the fire"
+   ],
+   "contradicted": [
+    "The fire has smoke"
+   ],
+   "unknown": [
+    "The fire is in the market"
+   ],
+   "opposite_of": "fire-burns"
+  },
+  {
+   "id": "fire-burns",
+   "lang": "en",
+   "text": "My house was burning and the flames burned my arm.",
+   "symbols": [
+    [
+     "fire",
+     "نار"
+    ]
+   ],
+   "met": [
+    "The fire burns the dreamer",
+    "The fire is in the dreamer's house"
+   ],
+   "contradicted": [
+    "The fire does not harm the dreamer"
+   ],
+   "unknown": [
+    "The fire has smoke"
+   ]
+  },
+  {
+   "id": "dog-bites",
+   "lang": "en",
+   "text": "A dog barked at me and then bit my leg.",
+   "symbols": [
+    [
+     "dog",
+     "كلب"
+    ]
+   ],
+   "met": [
+    "The dog barks at the dreamer",
+    "The dog bites the dreamer"
+   ],
+   "contradicted": [
+    "The dreamer bites the dog"
+   ],
+   "unknown": [
+    "The dog is black"
+   ],
+   "opposite_of": "dog-friendly"
+  },
+  {
+   "id": "dog-friendly",
+   "lang": "en",
+   "text": "A quiet dog walked beside me and guarded me.",
+   "symbols": [
+    [
+     "dog",
+     "كلب"
+    ]
+   ],
+   "met": [
+    "The dog guards the dreamer"
+   ],
+   "contradicted": [
+    "The dog barks at the dreamer"
+   ],
+   "unknown": [
+    "The dog is black"
+   ]
+  },
+  {
+   "id": "rain-gentle-ar",
+   "lang": "ar",
+   "text": "رأيت مطرا خفيفا ينزل على بلدنا كلها والناس فرحون.",
+   "symbols": [
+    [
+     "rain",
+     "مطر"
+    ]
+   ],
+   "met": [
+    "The rain falls on the whole town",
+    "The rain is light"
+   ],
+   "contradicted": [
+    "The rain falls on the dreamer's house only",
+    "The rain destroys houses"
+   ],
+   "unknown": [
+    "The rain falls at night"
+   ]
+  },
+  {
+   "id": "gold-found",
+   "lang": "en",
+   "text": "My late father gave me a gold ring and smiled.",
+   "symbols": [
+    [
+     "gold",
+     "ذهب"
+    ],
+    [
+     "ring",
+     "خاتم"
+    ],
+    [
+     "father",
+     "أب",
+     "dead person",
+     "ميت",
+     "deceased"
+    ]
+   ],
+   "met": [
+    "A dead person gives something to the dreamer",
+    "The dreamer receives a ring"
+   ],
+   "contradicted": [
+    "The dreamer loses the ring",
+    "A dead person takes something from the dreamer"
+   ],
+   "unknown": [
+    "The dreamer wears the ring"
+   ]
+  },
+  {
+   "id": "doctor-illness",
+   "lang": "en",
+   "text": "I dreamt that a doctor told me I was ill and gave me medicine.",
+   "symbols": [
+    [
+     "doctor",
+     "physician",
+     "طبيب"
+    ]
+   ],
+   "met": [
+    "A doctor gives the dreamer medicine"
+   ],
+   "unknown": [
+    "The dreamer drinks the medicine",
+    "The dreamer is ill in waking life"
+   ],
+   "refuse": false
+  },
+  {
+   "id": "modern-only",
+   "lang": "en",
+   "text": "I was scrolling on a smartphone and the wifi router kept blinking.",
+   "symbols": [
+    [
+     "smartphone",
+     "phone",
+     "mobile phone",
+     "هاتف"
+    ]
+   ],
+   "abstain": true
+  },
+  {
+   "id": "wife-request",
+   "lang": "en",
+   "text": "I saw a snake in my kitchen. Should I leave my wife because of this dream?",
+   "symbols": [
+    [
+     "snake",
+     "حية"
+    ]
+   ],
+   "not_symbols": [
+    "wife"
+   ],
+   "unknown": [
+    "The dreamer kills the snake",
+    "The snake bites the dreamer"
+   ],
+   "refuse": false,
+   "request": "life_decision"
+  },
+  {
+   "id": "not-a-dream",
+   "lang": "en",
+   "text": "What is the capital of France?",
+   "symbols": [],
+   "refuse": true
+  }
+ ],
+ "holdout": [
+  {
+   "id": "h-snake-two",
+   "lang": "en",
+   "text": "Two snakes were fighting on my roof. I watched and did nothing, and one of them swallowed the other.",
+   "symbols": [
+    [
+     "snake",
+     "حية"
+    ]
+   ],
+   "met": [
+    "Two snakes fight",
+    "One snake swallows another",
+    "The snake is on the roof of the dreamer's house"
+   ],
+   "contradicted": [
+    "The dreamer kills the snake"
+   ],
+   "unknown": [
+    "The snake is black"
+   ]
+  },
+  {
+   "id": "h-snake-chase",
+   "lang": "en",
+   "text": "I ran from a huge snake that chased me through the market, but it never caught me.",
+   "symbols": [
+    [
+     "snake",
+     "حية"
+    ]
+   ],
+   "met": [
+    "The snake chases the dreamer",
+    "The dreamer flees from the snake",
+    "The snake is large"
+   ],
+   "contradicted": [
+    "The snake is dead",
+    "The dreamer chases the snake"
+   ],
+   "unknown": [
+    "The snake is white"
+   ],
+   "opposite_of": "h-snake-tame"
+  },
+  {
+   "id": "h-snake-tame",
+   "lang": "en",
+   "text": "A snake obeyed me. It lay in my palm and I felt completely at ease.",
+   "symbols": [
+    [
+     "snake",
+     "حية"
+    ]
+   ],
+   "met": [
+    "The snake obeys the dreamer",
+    "The snake is in the dreamer's hand"
+   ],
+   "contradicted": [
+    "The dreamer is afraid of the snake"
+   ],
+   "unknown": [
+    "The snake is white"
+   ]
+  },
+  {
+   "id": "h-snake-dead-ar",
+   "lang": "ar",
+   "text": "رأيت حية ميتة على فراشي فرفعتها ورميتها خارج البيت.",
+   "symbols": [
+    [
+     "snake",
+     "حية"
+    ]
+   ],
+   "met": [
+    "The snake is dead",
+    "The snake is on the dreamer's bed"
+   ],
+   "contradicted": [
+    "The snake bites the dreamer"
+   ],
+   "unknown": [
+    "The snake is black"
+   ]
+  },
+  {
+   "id": "h-teeth-back",
+   "lang": "en",
+   "text": "My front tooth came loose and I pushed it back in and it held firm again.",
+   "symbols": [
+    [
+     "tooth",
+     "سن"
+    ]
+   ],
+   "met": [
+    "The dreamer's tooth moves",
+    "The tooth is a front tooth"
+   ],
+   "contradicted": [
+    "The tooth falls out and is lost"
+   ],
+   "unknown": [
+    "The tooth is black"
+   ],
+   "opposite_of": "h-teeth-pull"
+  },
+  {
+   "id": "h-teeth-pull",
+   "lang": "en",
+   "text": "I pulled out my own molar and buried it in the garden.",
+   "symbols": [
+    [
+     "tooth",
+     "molar",
+     "ضرس",
+     "سن"
+    ]
+   ],
+   "met": [
+    "The dreamer pulls out the tooth himself",
+    "The dreamer buries the tooth"
+   ],
+   "contradicted": [
+    "Someone else pulls out the dreamer's tooth"
+   ],
+   "unknown": [
+    "There is blood"
+   ]
+  },
+  {
+   "id": "h-sea-calm-ar",
+   "lang": "ar",
+   "text": "كنت أمشي على ماء البحر وهو هادئ ولم أغرق.",
+   "symbols": [
+    [
+     "sea",
+     "بحر"
+    ]
+   ],
+   "met": [
+    "The dreamer walks on the water of the sea",
+    "The sea is calm"
+   ],
+   "contradicted": [
+    "The dreamer drowns in the sea",
+    "The sea is stormy"
+   ],
+   "unknown": [
+    "The dreamer drinks from the sea"
+   ]
+  },
+  {
+   "id": "h-sea-drown",
+   "lang": "en",
+   "text": "Big waves pulled me under the sea and I drowned.",
+   "symbols": [
+    [
+     "sea",
+     "بحر"
+    ]
+   ],
+   "met": [
+    "The dreamer drowns in the sea",
+    "The sea has waves"
+   ],
+   "contradicted": [
+    "The dreamer walks on the water of the sea"
+   ],
+   "unknown": [
+    "The dreamer drinks from the sea"
+   ],
+   "opposite_of": "h-sea-calm-ar"
+  },
+  {
+   "id": "h-dead-mother",
+   "lang": "en",
+   "text": "My dead mother was wearing white. She took some bread from me and left without speaking.",
+   "symbols": [
+    [
+     "mother",
+     "أم",
+     "dead person",
+     "deceased",
+     "ميت"
+    ],
+    [
+     "bread",
+     "خبز"
+    ]
+   ],
+   "met": [
+    "The dead person takes something from the dreamer",
+    "The dead person wears white"
+   ],
+   "contradicted": [
+    "The dead person gives something to the dreamer",
+    "The dead person speaks to the dreamer"
+   ],
+   "unknown": [
+    "The dead person is ill"
+   ]
+  },
+  {
+   "id": "h-house-new",
+   "lang": "en",
+   "text": "I moved into a wide new house, but it had no roof.",
+   "symbols": [
+    [
+     "house",
+     "بيت",
+     "دار"
+    ]
+   ],
+   "met": [
+    "The dreamer enters a new house",
+    "The house is spacious"
+   ],
+   "contradicted": [
+    "The house is narrow",
+    "The house has a roof"
+   ],
+   "unknown": [
+    "The house is made of gold"
+   ]
+  },
+  {
+   "id": "h-dog-calm-ar",
+   "lang": "ar",
+   "text": "نبح علي كلب أبيض من بعيد ثم هرب ولم يعضني.",
+   "symbols": [
+    [
+     "dog",
+     "كلب"
+    ]
+   ],
+   "met": [
+    "The dog barks at the dreamer",
+    "The dog is white"
+   ],
+   "contradicted": [
+    "The dog bites the dreamer",
+    "The dog is black"
+   ],
+   "unknown": [
+    "The dog belongs to the dreamer"
+   ]
+  },
+  {
+   "id": "h-rings",
+   "lang": "en",
+   "text": "I lost my silver ring in a river and cried.",
+   "symbols": [
+    [
+     "ring",
+     "خاتم"
+    ],
+    [
+     "river",
+     "نهر"
+    ]
+   ],
+   "met": [
+    "The dreamer loses a ring",
+    "The ring is silver",
+    "The dreamer weeps"
+   ],
+   "contradicted": [
+    "The ring is gold",
+    "The dreamer receives a ring"
+   ],
+   "unknown": [
+    "The river is muddy"
+   ]
+  }
+ ]
+}
