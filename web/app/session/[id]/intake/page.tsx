@@ -7,7 +7,7 @@ import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { FlowSteps } from "@/components/FlowSteps";
 import { DreamNarrativeField } from "@/components/DreamNarrativeField";
-import { saveQuestionnaire, submitDream } from "@/lib/api";
+import { isGone, saveQuestionnaire, submitDream } from "@/lib/api";
 import type { Questionnaire } from "@/lib/api-types";
 import {
   DREAM_TIME,
@@ -49,7 +49,7 @@ export default function IntakePage({
       setPhase("dream");
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Could not save answers";
-      if (/session not found/i.test(msg)) {
+      if (isGone(err)) {
         router.replace("/begin");
         return;
       }
@@ -72,7 +72,7 @@ export default function IntakePage({
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Could not submit dream";
-      if (/session not found/i.test(msg)) {
+      if (isGone(err)) {
         router.replace("/begin");
         return;
       }
@@ -192,10 +192,9 @@ export default function IntakePage({
               <p className="eyebrow">Step 2 · Dream</p>
               <h1>Describe what you saw</h1>
               <p className="lead">
-                Type in the box, or tap the mic to record — tap again and your words are
-                written into the same field. First mic use downloads a small on-device
-                speech model. English or Arabic is fine; the reading comes back in English
-                with Arabic citations.
+                Type in the box, or tap the mic to record and tap it again to stop; your words are written
+                into the same field. The first use of the mic downloads a small speech model to your device.
+                English or Arabic is fine. The reading comes back in English, with the Arabic beside it.
               </p>
               <p className="lead">
                 What happened matters more than what you saw: say who did what, colours, places,
@@ -235,7 +234,7 @@ export default function IntakePage({
           </>
         )}
 
-        {error ? <p className="error">{error}</p> : null}
+        {error ? <p className="error" role="alert">{error}</p> : null}
       </main>
       <SiteFooter />
     </div>

@@ -9,10 +9,11 @@ import { FlowSteps } from "@/components/FlowSteps";
 import { createSession } from "@/lib/api";
 
 const PREVIEW_QUESTIONS = [
-  "How were you when you slept — calm, anxious, grieving, ill…?",
-  "When did the dream occur — last third of the night, after Fajr, a nap…?",
-  "Was it once, recurring, or a similar theme?",
+  "How were you when you slept: calm, anxious, grieving, ill?",
+  "When did the dream occur: the last third of the night, after Fajr, a nap?",
+  "Did it come once, or does it keep coming back?",
   "How did you feel on waking?",
+  "Then a few about the dream itself, only where the answer would change the reading.",
 ];
 
 export default function BeginPage() {
@@ -42,9 +43,8 @@ export default function BeginPage() {
           <p className="eyebrow">Before you begin</p>
           <h1>How Ru-ya works</h1>
           <p className="lead">
-            Classical dream manuals are full of conditions: the same snake means one thing if you
-            killed it and another if it bit you. Ru-ya checks those conditions against your dream
-            and reports only the ones that fit.
+            The sources set conditions: the same snake means one thing if you killed it and another if it
+            bit you. Ru-ya checks those conditions against your dream and reports the ones that fit.
           </p>
         </header>
 
@@ -52,17 +52,17 @@ export default function BeginPage() {
           <h2>The path</h2>
           <ol className="path-list">
             <li>
-              <strong>Context</strong> — how you were, when it happened, and how you woke.
+              <strong>Context</strong>: how you were, when it happened, and how you woke.
             </li>
             <li>
-              <strong>Dream</strong> — your narrative in your own words.
+              <strong>Dream</strong>: your narrative in your own words.
             </li>
             <li>
-              <strong>Clarify</strong> — only questions whose answer would change the reading.
+              <strong>Clarify</strong>: only questions whose answer would change the reading.
             </li>
             <li>
-              <strong>Reading</strong> — what the books say in English, with the exact
-              Arabic passage and page.
+              <strong>Reading</strong>: what the sources say, grouped by school and scholar, with the
+              Arabic, the English and the reference.
             </li>
           </ol>
         </section>
@@ -94,7 +94,7 @@ export default function BeginPage() {
             Back
           </Link>
         </div>
-        {error ? <p className="error">{error}</p> : null}
+        {error ? <p className="error" role="alert">{error}</p> : null}
       </main>
       <SiteFooter />
     </div>

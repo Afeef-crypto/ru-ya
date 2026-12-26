@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark;
   --bg: #10160f;
   --bg-deep: #0a0e09;
   --fg: #e7efe4;
@@ -198,6 +199,7 @@ a:hover {
 }
 
 .site-footer {
+  width: 100%;
   max-width: 56rem;
   margin: 3rem auto 0;
   padding: 1.5rem 1.5rem 2.5rem;
@@ -257,8 +259,8 @@ a:hover {
 .eyebrow {
   text-transform: uppercase;
   letter-spacing: 0.14em;
-  font-size: 0.72rem;
-  color: var(--accent-dim);
+  font-size: 0.75rem;
+  color: var(--accent);
   margin: 0 0 0.4rem;
 }
 
@@ -516,6 +518,23 @@ button.ghost {
   text-decoration: none;
 }
 
+a:focus-visible,
+button:focus-visible,
+summary:focus-visible,
+.choice:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
 button:disabled {
   opacity: 0.5;
   cursor: not-allowed;
@@ -576,7 +595,12 @@ button:disabled {
   margin: 0 0 0.4rem;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 .citation-card {
+  scroll-margin-top: 1rem;
   padding: 1rem 0 1.25rem;
   border-bottom: 1px solid var(--border);
 }
@@ -585,9 +609,47 @@ button:disabled {
   border-bottom: none;
 }
 
+.citation-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.3rem 0.6rem;
+}
+
 .citation-title {
-  font-size: 1.15rem;
-  margin: 0.5rem 0 0.2rem;
+  font-size: 1.3rem;
+  line-height: 1.3;
+  margin: 0.35rem 0 0.2rem;
+}
+
+.quotation {
+  margin: 0.85rem 0 0;
+}
+
+.quotation figcaption {
+  margin-top: 0.6rem;
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+
+.reference-label {
+  color: var(--muted);
+}
+
+.reference-label::after {
+  content: ":";
+}
+
+.source-title {
+  margin: 0.3rem 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.9rem;
+  font-size: 1.1rem;
+}
+
+.source-title span {
+  font-family: var(--font-arabic);
 }
 
 .arabic-excerpt {
@@ -606,7 +668,7 @@ button:disabled {
 .notice {
   margin: 0 0 1.25rem;
   padding: 0.75rem 0.9rem;
-  background: rgba(201, 167, 74, 0.1);
+  background: rgba(201, 162, 74, 0.1);
   border-left: 3px solid var(--accent);
   line-height: 1.6;
 }
@@ -686,15 +748,19 @@ button:disabled {
 .school-heading {
   margin: 0;
   font-size: 1rem;
+  font-weight: 600;
   color: var(--accent);
 }
 
 .reported {
-  display: block;
-  margin-top: 0.2rem;
-  text-transform: none;
-  letter-spacing: 0;
-  font-size: 0.85rem;
+  flex-basis: 100%;
+  font-size: 0.95rem;
+  color: var(--muted);
+}
+
+.badge-example {
+  color: var(--accent);
+  border-color: var(--accent-dim);
 }
 
 .quote-en {
@@ -703,7 +769,7 @@ button:disabled {
 }
 
 .citation-card:target {
-  background: rgba(201, 167, 74, 0.08);
+  background: rgba(201, 162, 74, 0.08);
 }
 
 details {
@@ -793,22 +859,8 @@ button,
   text-decoration: none;
 }
 
-pre.md {
-  white-space: pre-wrap;
-  font-family: var(--font-body);
-  line-height: 1.55;
-}
-
 .ingest-main {
   max-width: 56rem;
-}
-
-.ingest-header {
-  display: flex;
-  justify-content: space-between;
-  gap: 1rem;
-  align-items: flex-start;
-  margin-bottom: 1.5rem;
 }
 
 .controls-grid {
@@ -891,9 +943,21 @@ pre.md {
 }
 
 @media (max-width: 560px) {
-  .summary-line {
+  .ratings {
     grid-template-columns: 1fr;
-    gap: 0.2rem;
+    gap: 0.1rem;
+  }
+
+  .ratings dd {
+    margin-bottom: 0.6rem;
+  }
+
+  .source-links a {
+    white-space: normal;
+  }
+
+  .book-row {
+    grid-template-columns: auto 1fr;
   }
 
   .site-nav {

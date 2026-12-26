@@ -3,10 +3,11 @@ import {
   ConclusionPayload,
   Questionnaire,
   SessionSnapshot,
+  SourceList,
 } from "./api-types";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, {
+  const res = await reach(path, {
     ...init,
     headers: {
       "Content-Type": "application/json",
@@ -22,7 +23,20 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-async function errorText(res: Response): Promise<string> {
+/** A browser reports an unreachable server only as "Failed to fetch". */
+async function reach(path: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(`${API_BASE}${path}`, init);
+  } catch {
+    throw new Error("Ru-ya\u2019s server is not answering. Start it, then try again.");
+  }
+}
+
+export function isGone(error: unknown): boolean {
+  return error instanceof Error && /session not found/i.test(error.message);
+}
+
+export async function errorText(res: Response): Promise<string> {
   const raw = await res.text();
   try {
     const { detail } = JSON.parse(raw);
@@ -69,6 +83,10 @@ export function getConclusion(id: string) {
   return request<ConclusionPayload>(`/sessions/${id}/conclusion`);
 }
 
+export function getSources() {
+  return request<SourceList>("/sources");
+}
+
 export function discardSession(id: string) {
   return request<void>(`/sessions/${id}`, { method: "DELETE" });
 }
@@ -78,11 +96,9 @@ export async function concludeSession(
   id: string,
   onEvent?: (event: string, data: unknown) => void,
 ): Promise<ConclusionPayload | null> {
-  const res = await fetch(`${API_BASE}/sessions/${id}/conclude`, {
-    method: "POST",
-  });
+  const res = await reach(`/sessions/${id}/conclude`, { method: "POST" });
   if (!res.ok || !res.body) {
-    throw new Error("conclude failed");
+    throw new Error(await errorText(res));
   }
   const reader = res.body.getReader();
   const decoder = new TextDecoder();

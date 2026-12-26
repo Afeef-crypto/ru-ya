@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { FlowSteps } from "@/components/FlowSteps";
-import { answerFollowUps, getSession } from "@/lib/api";
+import { answerFollowUps, getSession, isGone } from "@/lib/api";
 import type { SessionSnapshot } from "@/lib/api-types";
 
 const OWN_WORDS = "own_words";
@@ -31,7 +31,10 @@ export default function FollowUpsPage({
           router.replace(`/session/${id}/conclusion`);
         }
       })
-      .catch((e) => setError(e instanceof Error ? e.message : "Could not load the questions"));
+      .catch((e) => {
+        if (isGone(e)) router.replace("/begin");
+        else setError(e instanceof Error ? e.message : "Could not load the questions");
+      });
   }, [id, router]);
 
   const questions = session?.pending_follow_ups ?? [];
@@ -71,7 +74,7 @@ export default function FollowUpsPage({
           <p className="eyebrow">Step 3 · Clarify</p>
           <h1>A few details that matter</h1>
           <p className="lead">
-            The books give different meanings depending on these details. If you don&apos;t
+            The sources give different meanings depending on these details. If you don&apos;t
             remember, say so. A guess would only make the reading less accurate.
           </p>
         </header>
@@ -87,7 +90,8 @@ export default function FollowUpsPage({
           </details>
         ) : null}
 
-        <form className="intake-form" onSubmit={onSubmit}>
+        {!session && !error ? <p className="muted" role="status">Loading the questions…</p> : null}
+        <form className="intake-form" onSubmit={onSubmit} hidden={!questions.length}>
           {questions.map((q) => (
             <fieldset key={q.slot}>
               <legend>{q.prompt_en}</legend>

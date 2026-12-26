@@ -51,13 +51,17 @@ export interface Citation {
   machine_translated: boolean;
   /** The verse the scholar cites. */
   evidence: string | null;
-  page: string | null;
+  /** "vol. 12, p. 220", or the verse or hadith number. */
+  locator: string | null;
+  edition: string | null;
+  /** Where the verse or hadith can be read online. */
+  url: string | null;
   title: string;
   title_en: string;
   author_en: string;
   /** 1 is revelation; higher numbers rank lower. */
   reliability_tier: number;
-  school: "revelation" | "salafi" | "sunni" | "sufi" | "unverified" | "non_muslim";
+  school: "revelation" | "salafi" | "sunni" | "sufi" | "unverified";
   school_label: string;
   /** Whom the book is quoting, if not its author. */
   reported_from: string | null;
@@ -106,6 +110,35 @@ export interface ConclusionPayload {
     independent_sources: number;
     detail: "complete" | "partial" | "sparse";
   };
+}
+
+export interface SourceInfo {
+  book_id: string;
+  /** 1 is revelation; higher numbers rank lower. */
+  rank: number;
+  school: Citation["school"];
+  school_label: string;
+  author_en: string;
+  died_hijri: number | null;
+  title_en: string;
+  title: string;
+  genre: string;
+  edition: string | null;
+  author_note: string | null;
+  attribution_note: string | null;
+  license: string | null;
+  source_url: string | null;
+  /** 0 when the book is known but has not been read yet. */
+  interpretations: number;
+  examples: number;
+  symbols: number;
+  reported: { who: string; interpretations: number }[];
+}
+
+export interface SourceList {
+  total: number;
+  ranking_basis: string;
+  sources: SourceInfo[];
 }
 
 export const API_BASE =

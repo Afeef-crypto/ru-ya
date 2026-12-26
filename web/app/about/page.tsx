@@ -24,23 +24,22 @@ export default function AboutPage() {
         <section className="explain-block">
           <h2>Which sources, and in what order</h2>
           <p className="muted prose">
-            Every interpretation is filed under its author and school, in this order: the Qur&apos;an and
-            authentic Sunna; Salafi (Athari) scholars, al-Baghawī and Ibn al-Qayyim; other Sunni authors;
-            Sufi authors; books whose author is not verified; and, for research only, what Muslim authors
-            report from non-Muslims. An answer an interpreter once gave one person is marked as an example and
-            never used as your reading. The dream manuals rank below the scholars because Ibn Bāz taught that
-            such books may be read but not relied upon. An interpretation the Prophet ﷺ gave of one dream is not automatically the
-            meaning of yours.
+            Every interpretation is filed under its scholar and school, in this order: the Qur&apos;an and
+            authentic Sunna; Salafi (Atharī) scholars; other Sunni authors; Sufi authors; and books whose
+            author is not verified. An answer an interpreter once gave one person is marked as an example and
+            never used as your reading. An interpretation the Prophet ﷺ gave of one dream is not
+            automatically the meaning of yours. <Link href="/sources">See every source, its edition and
+            what the ranking rests on</Link>.
           </p>
         </section>
 
         <section className="explain-block">
           <h2>English explanation, Arabic sources</h2>
           <p className="muted prose">
-            Each meaning is shown with the exact Arabic sentence it comes from, the book, and the
-            page. The quotation is copied from the source by the program, never retyped by the
-            language model. Apart from the Qur&apos;an and hadith translations, the English is machine-made and have not been
-            reviewed by a scholar.
+            Each meaning is shown with the exact Arabic sentence it comes from, an English translation, the
+            book, and the page. The quotation is copied from the source by the program, never retyped by the
+            language model. Apart from the Qur&apos;an and hadith translations, the English is machine-made.
+            Neither the English nor the extracted meanings have been reviewed by a scholar.
           </p>
         </section>
 
@@ -61,13 +60,14 @@ export default function AboutPage() {
             as soon as you press delete. To be understood it is sent to a language model through
             OpenRouter, restricted to providers that say they do not keep or train on prompts. If that
             service is unavailable, it may be sent to Google Gemini instead, where it can be read by
-            reviewers and used to improve Google&apos;s products. Please leave out names and anything else you would not want to send.
+            reviewers and used to improve Google&apos;s products. Please leave out names and anything else you
+            would not want to send.
           </p>
         </section>
 
         <div className="row page-actions">
           <Link href="/begin" className="btn-primary">
-            Continue to begin
+            Begin a reading
           </Link>
           <Link href="/" className="btn-ghost">
             Home

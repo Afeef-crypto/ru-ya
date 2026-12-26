@@ -6,7 +6,7 @@ import { CitationsBySchool } from "@/components/CitationCard";
 import { FlowSteps } from "@/components/FlowSteps";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
-import { concludeSession, discardSession, getConclusion, getSession } from "@/lib/api";
+import { concludeSession, discardSession, getConclusion, getSession, isGone } from "@/lib/api";
 import type { Citation, ConclusionPayload, SymbolReading } from "@/lib/api-types";
 import { agreementLabel, DETAIL, MATCH, NATURE } from "@/lib/labels";
 
@@ -19,6 +19,7 @@ export default function ConclusionPage({
   const [reading, setReading] = useState<ConclusionPayload | null>(null);
   const [understood, setUnderstood] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [gone, setGone] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -31,7 +32,9 @@ export default function ConclusionPage({
         const result = finished ? await getConclusion(id) : await concludeSession(id);
         if (!cancelled) setReading(result);
       } catch (e) {
-        if (!cancelled) setError(e instanceof Error ? e.message : "Could not finish the reading");
+        if (cancelled) return;
+        if (isGone(e)) setGone(true);
+        else setError(e instanceof Error ? e.message : "Could not finish the reading");
       }
     })();
     return () => {
@@ -46,12 +49,17 @@ export default function ConclusionPage({
         <FlowSteps current="reading" />
         <header className="page-intro">
           <p className="eyebrow">Step 4 · Reading</p>
-          <h1>{title(reading)}</h1>
+          <h1>{gone ? "This reading is gone" : title(reading)}</h1>
         </header>
 
-        {!reading && !error ? (
+        {gone ? (
+          <p className="lead">
+            Dreams are kept for 24 hours, or until you delete them or the server restarts. Nothing of it is left.
+          </p>
+        ) : null}
+        {!reading && !error && !gone ? (
           <div className="reading-wait" aria-live="polite">
-            <p>Comparing your dream with the books…</p>
+            <p>Comparing your dream with the sources. This can take a minute.</p>
           </div>
         ) : null}
 
@@ -62,6 +70,7 @@ export default function ConclusionPage({
           <button
             type="button"
             className="btn-primary"
+            hidden={gone}
             onClick={async () => {
               try {
                 await discardSession(id);
@@ -86,7 +95,7 @@ export default function ConclusionPage({
 function title(r: ConclusionPayload | null): string {
   if (!r) return "Your reading";
   if (r.refused) return "Ru-ya can\u2019t read this";
-  return r.abstained ? "The books are silent on this one" : "What the books say";
+  return r.abstained ? "The sources are silent on this one" : "What the sources say";
 }
 
 function Reading({ reading: r, understood }: { reading: ConclusionPayload; understood: string[] }) {
@@ -117,11 +126,11 @@ function Reading({ reading: r, understood }: { reading: ConclusionPayload; under
               </p>
             ))}
             <p className="muted">
-              These are possibilities recorded by the authors, not a prediction and not a fatwa.
+              These are possibilities the sources record, not a prediction and not a fatwa.
             </p>
           </section>
 
-          <section className="explain-block" aria-labelledby="strength">
+          <section className="explain-block" aria-labelledby="strength" hidden={r.degraded}>
             <h2 id="strength">How well supported this is</h2>
             <dl className="ratings">
               <dt>Match</dt>
@@ -143,7 +152,7 @@ function Reading({ reading: r, understood }: { reading: ConclusionPayload; under
         <section className="explain-block">
           <h2>Not covered</h2>
           <p className="muted">
-            The books Ru-ya holds have nothing that fits: {r.unmatched.join(", ")}.
+            No source Ru-ya holds has anything that fits: {r.unmatched.join(", ")}.
           </p>
         </section>
       ) : null}
@@ -205,8 +214,7 @@ function SourceLinks({ ids, readings }: { ids: string[]; readings: SymbolReading
         const c = all.get(id);
         return c ? (
           <a key={id} href={`#${id}`}>
-            {c.author_en}
-            {c.page ? ` ${c.page}` : ""}
+            {c.school === "revelation" ? c.locator : `${c.author_en}, ${c.locator}`}
           </a>
         ) : null;
       })}
@@ -219,6 +227,8 @@ function SymbolSection({ reading: s }: { reading: SymbolReading }) {
   const applies = s.applies.filter((c) => !c.grave);
   const general = s.general.filter((c) => !c.grave);
   const open = s.open.filter((c) => !c.grave);
+  // The same caution applies to every unwelcome general meaning, so it is said once.
+  const shared = general.find((c) => c.caution && !c.one_dreamer)?.caution;
   return (
     <section className="explain-block">
       <h2 className="symbol-heading">{s.symbol}</h2>
@@ -229,7 +239,8 @@ function SymbolSection({ reading: s }: { reading: SymbolReading }) {
       {general.length ? (
         <details open={!applies.length}>
           <summary>General meanings</summary>
-          <CitationsBySchool citations={general} />
+          {shared ? <p className="notice">{shared}</p> : null}
+          <CitationsBySchool citations={general.map((c) => (c.one_dreamer ? c : { ...c, caution: null }))} />
         </details>
       ) : null}
       {open.length ? (

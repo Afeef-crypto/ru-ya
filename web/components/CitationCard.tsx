@@ -8,14 +8,16 @@ export function CitationCard({ citation: c }: { citation: Citation }) {
   const revelation = c.school === "revelation";
   return (
     <article className="citation-card" id={c.rule_id}>
-      <p className="eyebrow">
-        {c.author_en}
+      <header className="citation-head">
+        <strong>{c.author_en}</strong>
+        <span className="badge">Rank {c.reliability_tier}</span>
+        {c.one_dreamer ? <span className="badge badge-example">Example, not a meaning</span> : null}
         {c.reported_from ? (
           <span className="reported">
-            {revelation ? "Interpreted by" : "Reporting from"}: {c.reported_from}
+            {revelation ? "Interpreted by" : "Reporting from"} {c.reported_from}
           </span>
         ) : null}
-      </p>
+      </header>
       <h4 className="citation-title">
         {c.one_dreamer ? "Told to one dreamer: " : ""}
         {c.meaning}
@@ -34,39 +36,56 @@ export function CitationCard({ citation: c }: { citation: Citation }) {
           ))}
         </ul>
       ) : (
-        <p className="muted">A general meaning. The source sets no condition for it.</p>
+        <p className="muted conditions">A general meaning. The source sets no condition for it.</p>
       )}
       {c.caution ? <p className="notice">{c.caution}</p> : null}
-      <blockquote className="arabic-excerpt" lang="ar" dir="rtl">
-        {c.quote}
-      </blockquote>
-      {c.quote_en ? (
-        <p className="quote-en">
-          {c.quote_en}
-          {c.machine_translated ? <span className="muted"> (machine translation)</span> : null}
-        </p>
-      ) : null}
-      <p className="muted citation-source">
-        <strong>Reference:</strong>{" "}
-        {revelation ? (
-          c.page
+      <figure className="quotation">
+        <blockquote className="arabic-excerpt" lang="ar" dir="rtl">
+          {c.quote}
+        </blockquote>
+        {c.quote_en ? (
+          <blockquote className="quote-en">
+            {c.quote_en}
+            {c.machine_translated ? <span className="muted"> (machine translation)</span> : null}
+          </blockquote>
         ) : (
-          <>
-            {c.author_en}, <cite>{c.title_en}</cite>
-            {c.page ? `, ${c.page}` : ""}
-          </>
+          <p className="muted quote-en">English is not available right now. The Arabic above is the source.</p>
         )}
-        {c.evidence ? ` · citing ${c.evidence}` : ""}
-      </p>
-      {c.author_note || c.attribution_note ? (
+        <figcaption>
+          <Reference citation={c} />
+        </figcaption>
+      </figure>
+      {!revelation && (c.edition || c.author_note || c.attribution_note) ? (
         <details className="citation-source">
           <summary>About this source</summary>
+          {c.edition ? <p className="muted">Edition cited: {c.edition}.</p> : null}
           <p className="muted">
             {c.attribution_note} {c.author_note}
           </p>
         </details>
       ) : null}
     </article>
+  );
+}
+
+function Reference({ citation: c }: { citation: Citation }) {
+  return (
+    <>
+      <span className="reference-label">Reference</span>{" "}
+      {c.url ? (
+        <a href={c.url} target="_blank" rel="noreferrer">
+          {c.locator}
+        </a>
+      ) : c.school === "revelation" ? (
+        c.locator
+      ) : (
+        <>
+          {c.author_en}, <cite>{c.title_en}</cite>
+          {c.locator ? `, ${c.locator}` : ""}
+        </>
+      )}
+      {c.evidence ? ` · citing ${c.evidence}` : ""}
+    </>
   );
 }
 
@@ -78,9 +97,6 @@ export function CitationsBySchool({ citations }: { citations: Citation[] }) {
     return (
       <section key={school} className={`school school-${school}`}>
         <h3 className="school-heading">{mine[0].school_label}</h3>
-        {school === "non_muslim" ? (
-          <p className="muted">Quoted by Muslim authors. For research only, not an Islamic reading.</p>
-        ) : null}
         {mine.map((c) => (
           <CitationCard key={c.rule_id} citation={c} />
         ))}

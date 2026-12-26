@@ -4,12 +4,14 @@ export function SiteFooter() {
   return (
     <footer className="site-footer">
       <p>
-        Ru-ya reports what classical books say. It is not prophecy, not certainty, and not a fatwa.
+        Ru-ya reports what its sources say. It is not a prediction and not a fatwa. A private,
+        non-commercial research project.
       </p>
       <div className="footer-links">
         <Link href="/about">About</Link>
         <Link href="/begin">Begin</Link>
-        <Link href="/ingest">Ingest (admin)</Link>
+        <Link href="/sources">Sources</Link>
+        <Link href="/ingest">Add books</Link>
       </div>
     </footer>
   );
