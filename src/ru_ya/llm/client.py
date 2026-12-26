@@ -17,6 +17,7 @@ from ru_ya.config import get_settings
 
 log = logging.getLogger(__name__)
 
+MIN_AFFORDABLE = 1500  # below this an answer is likely to be cut off, and is still paid for
 _RETRYABLE = {408, 409, 425, 429, 500, 502, 503, 504, 524, 529}
 
 
@@ -127,7 +128,7 @@ class LLMClient:
             choice = (body.get("choices") or [{}])[0]
             text = (choice.get("message") or {}).get("content") or ""
             if choice.get("finish_reason") == "length":
-                raise LLMError(f"{name}: output truncated at {max_tokens} tokens")
+                raise LLMError(f"{name}: output truncated at {payload['max_tokens']} tokens")
             try:
                 return parse_json_object(text)
             except ValueError as exc:
@@ -151,6 +152,12 @@ class LLMClient:
             # On a low balance OpenRouter also refuses calls while others are still in flight.
             if resp.status_code in _RETRYABLE or (resp.status_code == 402 and "in_flight" in resp.text):
                 detail = f"HTTP {resp.status_code}"
+                continue
+            # OpenRouter reserves max_tokens up front. Few answers need that many, so ask for what the balance covers.
+            affordable = re.search(r"can only afford (\d+)", resp.text) if resp.status_code == 402 else None
+            if affordable and MIN_AFFORDABLE <= int(affordable[1]) < payload["max_tokens"]:
+                payload["max_tokens"] = int(affordable[1])
+                detail = "HTTP 402"
                 continue
             if resp.status_code >= 400:
                 raise LLMError(f"LLM HTTP {resp.status_code}: {resp.text[:300]}")

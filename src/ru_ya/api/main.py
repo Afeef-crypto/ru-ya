@@ -11,6 +11,7 @@ from ru_ya import __version__
 from ru_ya.api.deps import get_orchestrator
 from ru_ya.api.routes_ingest import router as ingest_router
 from ru_ya.api.routes_sessions import router as sessions_router
+from ru_ya.api.routes_sources import router as sources_router
 from ru_ya.api.routes_stt import router as stt_router
 from ru_ya.orchestrator.session import SessionOrchestrator
 
@@ -55,6 +56,7 @@ app.add_middleware(
 
 API_PREFIX = "/api/v1"
 app.include_router(sessions_router, prefix=API_PREFIX)
+app.include_router(sources_router, prefix=API_PREFIX)
 app.include_router(ingest_router, prefix=API_PREFIX)
 app.include_router(stt_router, prefix=API_PREFIX)
 

@@ -24,6 +24,23 @@ class BookMeta:
     genre: str = "dream manual"
     paragraphs: bool = False  # the edition starts each entry on a new line
     span: tuple[str, str] | None = None  # read only from the first text to the second: a chapter of a larger work
+    edition: str | None = None  # whose page numbers are cited
+    volumes: int = 1
+
+    def locate(self, page: str | None) -> str | None:
+        """The place a reader can look up: "vol. 12, p. 220", or the verse or hadith number as it stands."""
+        if not page or self.school == "revelation":
+            return page
+        volume, _, number = page.rpartition("/")
+        return f"vol. {volume}, p. {number}" if volume and self.volumes > 1 else f"p. {number}"
+
+    def link(self, page: str | None) -> str | None:
+        """Where the verse or hadith can be read online."""
+        if verse := re.match(r"Qur'an (\d+:\d+)", page or ""):
+            return f"https://quran.com/{verse[1]}"
+        if hadith := re.match(r"Ṣaḥīḥ (al-Bukhārī|Muslim) (\d+)", page or ""):
+            return f"https://sunnah.com/{'muslim' if hadith[1] == 'Muslim' else 'bukhari'}:{hadith[2]}"
+        return None
 
 
 @dataclass

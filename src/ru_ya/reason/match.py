@@ -40,7 +40,7 @@ class Match:
     rule: Rule
     symbol: str  # the dream symbol that led to this rule
     central: bool = True
-    counts: bool = True  # False for one dreamer's answer or a non-Muslim report: never worth a question
+    one_dreamer: bool = False  # an answer given to one person is never worth a question
     statuses: list[Status] = field(default_factory=list)
     evidence: list[str | None] = field(default_factory=list)  # fact ids, comma separated
 
@@ -82,7 +82,7 @@ def find_candidates(parse: DreamParse, store: RuleStore) -> list[Match]:
             continue
         exact = store.lookup(sym.names)
         for rule in sorted((r for r in exact if not r.checks), key=lambda r: store.source(r).tier):
-            chosen.setdefault(rule.rule_id, Match(rule, sym.symbol, sym.central, store.source(rule).counts))
+            chosen.setdefault(rule.rule_id, Match(rule, sym.symbol, sym.central, store.source(rule).one_dreamer))
         # Death and the dead share one entry in the manuals; conditions tell the cases apart.
         ranked = {r.rule_id: r for r in (*exact, *store.lookup(related(sym.names))) if r.checks}.values()
         ranked = sorted(ranked, key=lambda r: _relevance(r, dream_words, store))
@@ -92,7 +92,7 @@ def find_candidates(parse: DreamParse, store: RuleStore) -> list[Match]:
     for n in range(PER_SYMBOL):
         for symbol, central, ranked in queues:
             if n < len(ranked) and ranked[n].rule_id not in chosen and judged < TOTAL:
-                chosen[ranked[n].rule_id] = Match(ranked[n], symbol, central, store.source(ranked[n]).counts)
+                chosen[ranked[n].rule_id] = Match(ranked[n], symbol, central, store.source(ranked[n]).one_dreamer)
                 judged += 1
     return list(chosen.values())
 

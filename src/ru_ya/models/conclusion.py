@@ -23,7 +23,9 @@ class Citation(BaseModel):
     quote_en: str | None = None
     machine_translated: bool = False
     evidence: str | None = None  # the verse the scholar cites
-    page: str | None = None
+    locator: str | None = None  # "vol. 12, p. 220", or the verse or hadith number
+    edition: str | None = None
+    url: str | None = None  # the verse or hadith online
     title: str
     title_en: str
     genre: str = "dream manual"
@@ -32,8 +34,7 @@ class Citation(BaseModel):
     school: str = "unverified"
     school_label: str = ""
     reported_from: str | None = None  # whom the book is quoting
-    one_dreamer: bool = False  # an answer once given to one person, not a rule
-    counts: bool = True  # may the reading rest on it
+    one_dreamer: bool = False  # an answer once given to one person: listed, but the reading never rests on it
     author_note: str | None = None
     attribution_note: str | None = None
     caution: str | None = None

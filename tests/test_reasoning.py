@@ -155,3 +155,26 @@ def test_a_long_entry_does_not_leave_the_other_symbols_unread(monkeypatch):
     parse.symbols.append(DreamSymbol(symbol="tooth", symbol_ar="سن", quote="tooth", central=False))
     found = [m.symbol for m in find_candidates(parse, RuleStore(rules))]
     assert len(found) == 10 and found.count("tooth") == 3
+
+
+def test_no_question_about_what_the_dreamer_would_have_told_or_about_another_age():
+    store = RuleStore([
+        rule("b-1", "q", "Honour", "good", "The dreamer eats the snake"),
+        rule("b-2", "q", "Joy", "good", "The snake is white"),
+        rule("b-3", "q", "Freedom", "good", "The dreamer is a slave"),
+    ])
+    parse = snake("I saw a snake")
+    matches = find_candidates(parse, store)
+    listed = []
+
+    def questions(user):
+        listed.extend(user.split("DETAILS\n")[1].splitlines())
+        return {"questions": [{
+            "question_en": f"{text}?", "question_ar": "؟", "covers": [i], "asks_about": kind,
+            "options": [{"label_en": "Yes", "label_ar": "نعم", "satisfies": [i]},
+                        {"label_en": "No", "label_ar": "لا", "satisfies": []}],
+        } for i, (text, kind) in enumerate(((x, "striking event" if "eats" in x else "ordinary detail") for x in listed), 1)]}
+
+    asked = build_plan(matches, parse, FakeLLM(questions=questions)).next_round(matches)
+    assert len(listed) == 2 and not any("slave" in x for x in listed)
+    assert [("white" in q.prompt_en) for q in asked] == [True]

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 
@@ -21,6 +22,12 @@ log = logging.getLogger(__name__)
 PER_ROUND = 3
 MIN_GAIN = 0.35
 MAX_CONDITIONS = 40
+_NEVER_ASKED = {"sexual", "slavery", "sectarian"}
+# Whom these books were written for. Someone who is one of these can say so in the dream or its context.
+_ANOTHER_AGE = re.compile(
+    r"\bdreamer (?:is|was|be) (?:an? |the )?(?:\w+ )?(?:slave|captive|prisoner|ruler|king|sultan|governor|caliph|vizier|prince)\b",
+    re.IGNORECASE,
+)
 
 SYSTEM = """You write short follow-up questions that help someone recall details of their dream.
 
@@ -29,9 +36,14 @@ dreamer has not mentioned. Group details that one natural question can settle, a
 
 - Ask neutrally and concretely. Never hint at what an answer would mean, and never suggest one is better.
 - Do not ask about anything the facts already answer.
-- Skip details that are intrusive or sexual, never ask whether someone died, and skip anything so striking that the dreamer would have mentioned it \
-(the snake flew, it had horns, stones fell from the sky). Ask only what people plausibly leave out: colour, size, \
-where exactly, how it ended, whether they were hurt or afraid, who the person was.
+- Skip details that are intrusive or sexual, and never ask whether someone died.
+- Ask only what people plausibly leave out of a dream they have just told: colour, size, number, where exactly, day or \
+night, how it ended, whether they were afraid, who the person was. Fit the question to the scene they described.
+- asks_about, for every question. Imagine the detail were true, and ask whether the dreamer would have told it unasked:
+  "striking event": yes, they would. They were bitten, they ate or rode the animal, it spoke or flew, the house \
+burned, the milk was a pig's. Such questions are thrown away, so do not spend one on them.
+  "ordinary detail": no, people leave this out.
+  "waking life": it is about who the dreamer is, not about the dream.
 - Details about who the dreamer is (a traveller, a merchant, ill, unmarried) concern waking life. Ask them that way: \
 "In your waking life, are you...?"
 - Fewer good questions are better than six weak ones. Returning none is fine.
@@ -51,10 +63,11 @@ SCHEMA = {
             "items": {
                 "type": "object",
                 "additionalProperties": False,
-                "required": ["question_en", "question_ar", "covers", "options"],
+                "required": ["question_en", "question_ar", "asks_about", "covers", "options"],
                 "properties": {
                     "question_en": {"type": "string"},
                     "question_ar": {"type": "string"},
+                    "asks_about": {"type": "string", "enum": ["striking event", "ordinary detail", "waking life"]},
                     "covers": {"type": "array", "items": {"type": "integer"}},
                     "options": {
                         "type": "array",
@@ -122,9 +135,11 @@ def _open_details(matches: list[Match]) -> list[str]:
     """Distinct unknown conditions, those closest to deciding a rule first."""
     weight: dict[str, float] = defaultdict(float)
     for m in matches:
-        if m.verdict != "open" or not m.counts or "sexual" in m.rule.flags:
+        if m.verdict != "open" or m.one_dreamer or _NEVER_ASKED & set(m.rule.flags):
             continue
         unknown = m.unknown_indexes()
+        if any(_ANOTHER_AGE.search(m.rule.conditions[i].text) for i in unknown):
+            continue
         for i in unknown:
             weight[m.rule.conditions[i].text] += (2.0 if m.central else 1.0) * (1 + m.met) / len(unknown)
     return sorted(weight, key=lambda t: -weight[t])[:MAX_CONDITIONS]
@@ -133,6 +148,8 @@ def _open_details(matches: list[Match]) -> list[str]:
 def _validated(raw: dict, details: list[str]) -> list[Probe]:
     probes: list[Probe] = []
     for q in raw.get("questions") or []:
+        if q.get("asks_about") == "striking event":  # they told the dream without it, so it did not happen
+            continue
         covers = {details[i - 1] for i in q["covers"] if 1 <= i <= len(details)}
         options, satisfies = [], {}
         for n, opt in enumerate(q["options"], 1):
@@ -161,7 +178,7 @@ def gain(probe: Probe, matches: list[Match]) -> float:
     outcomes: dict[tuple[bool, ...], int] = defaultdict(int)
     touched = [
         m for m in matches
-        if m.verdict == "open" and m.counts and any(m.rule.conditions[i].text in probe.covers for i in m.unknown_indexes())
+        if m.verdict == "open" and not m.one_dreamer and any(m.rule.conditions[i].text in probe.covers for i in m.unknown_indexes())
     ]
     if not touched:
         return 0.0
@@ -199,7 +216,7 @@ def apply_answer(probe: Probe, value: str, matches: list[Match], parse: DreamPar
 def record_answer(parse: DreamParse, question: str, answer: str) -> DreamFact:
     fact = DreamFact(
         fact_id=f"F{len(parse.facts) + 1}", text=f"Asked “{question}”, the dreamer answered: {answer}",
-        origin="answer", quote=answer,
+        origin="answer", quote=f"{question} {answer}",
     )
     parse.facts.append(fact)
     return fact

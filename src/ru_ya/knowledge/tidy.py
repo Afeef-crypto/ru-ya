@@ -6,6 +6,7 @@ import re
 
 from ru_ya.knowledge.extract import clause_index, names_symbol
 from ru_ya.knowledge.rules import Rule
+from ru_ya.knowledge.scholars import from_non_muslim
 from ru_ya.knowledge.segment import Clause
 
 # Clauses of Fath al-Bari that retell the Prophet's own dreams. data/authentic already has their meanings.
@@ -26,9 +27,9 @@ def tidy(rules: list[Rule], clauses: list[Clause]) -> list[Rule]:
         i = clause_index(rule)
         if i in _RETOLD.get(rule.book_id, ()) or _POINTS_ELSEWHERE.search(rule.meaning):
             continue
-        if any(_VAGUE.search(c.text) for c in rule.conditions):
+        if from_non_muslim(rule) or any(_VAGUE.search(c.text) for c in rule.conditions):
             continue
-        quote = rule.quote
+        quote, page = rule.quote, rule.page
         if _LIKEWISE.match(quote):
             # "Another said the same; I answered..." proves nothing without the dream it refers to.
             root = i - 1
@@ -37,8 +38,9 @@ def tidy(rules: list[Rule], clauses: list[Clause]) -> list[Rule]:
             if root not in by_index:
                 continue
             quote = f"{_EDITORS_NUMBER.sub('', by_index[root].text)} … {quote}"
+            page = by_index[root].page
         parts = _NEXT_TOPIC.split(quote)
         if len(parts) > 1:
             quote = next((p for p in parts if names_symbol(p, rule.symbol_ar)), quote)
-        out.append(rule.model_copy(update={"quote": _EDITORS_NUMBER.sub("", quote).strip()}))
+        out.append(rule.model_copy(update={"quote": _EDITORS_NUMBER.sub("", quote).strip(), "page": page}))
     return out

@@ -142,6 +142,7 @@ def main() -> int:
     if args.fallback:
         base = base.fallback or ap.error("RUYA_FALLBACK_API_KEY is not set")
     base.fallback = None  # a score must belong to one model
+    base.max_retries = 8  # with no other model to turn to, wait out rate limits
     if not base.enabled:
         ap.error("RUYA_LLM_API_KEY is not set")
     base.model = args.model or base.model

@@ -37,15 +37,23 @@ class Clause:
     page: str | None
     heading: str
     section: int
+    turns: tuple[tuple[int, str], ...] = ()  # (offset in text, page) where the clause runs on to another page
+
+    def page_of(self, words: str) -> str | None:
+        """The page on which these words of the clause begin."""
+        at = self.text.find(words)
+        return next((page for offset, page in reversed(self.turns) if offset <= at), self.page)
 
 
 def split_clauses(sections: list[Section]) -> list[Clause]:
     out: list[Clause] = []
     for s_idx, section in enumerate(sections):
         for start, end in _spans(section.text, section.breaks):
-            text = section.text[start:end].strip()
-            if text:
-                out.append(Clause(len(out), text, section.page_at(start), section.heading, s_idx))
+            raw = section.text[start:end]
+            start += len(raw) - len(raw.lstrip())
+            if text := raw.strip():
+                turns = tuple((o - start, page) for o, page in section.page_starts if start < o < end)
+                out.append(Clause(len(out), text, section.page_at(start), section.heading, s_idx, turns))
     return out
 
 

@@ -143,6 +143,15 @@ def rule(book: str, row: list[str], quote: str, page: str, **more) -> Rule:
     )
 
 
+def punctuate(english: str) -> str:
+    """The data set drops the space after "Narrated X:" and the closing stop and quotation mark. No word is changed."""
+    text = re.sub(r"\s+", " ", english).strip()
+    text = re.sub(r'^([^:"]{3,90}):(?=\S)', r"\1: ", text)
+    if text[-1] not in '."?!':
+        text += "."
+    return text + '"' * (text.count('"') % 2)
+
+
 def main() -> int:
     problems: list[str] = []
     built: dict[str, list[Rule]] = {}
@@ -175,10 +184,13 @@ def main() -> int:
         printed = int(float(hadith[name]["eng"][int(number)]["arabicnumber"])) if name == "muslim" else number
         built["sunnah"].append(rule(
             "sunnah", row, arabic.raw[span[0] : span[1]], f"{COLLECTIONS[name]} {printed}",
-            quote_en=re.sub(r"\s+", " ", hadith[name]["eng"][int(number)]["text"]).strip(),
+            quote_en=punctuate(hadith[name]["eng"][int(number)]["text"]),
         ))
 
     for book, (begin, stop) in BOOKS_SPAN.items():
+        if not (NOTES / f"{book}.txt").exists():  # they quote a non-commercial edition, so the repository lacks them
+            print(f"{book}: no notes here, left out")
+            continue
         text, ends = read_openiti(fetch(BOOKS[book].source_url, f"{book}.txt"))
         # Search the dream chapter only: short phrases recur elsewhere in fifteen volumes.
         a, b = text.index(begin), text.index(stop, text.index(begin))

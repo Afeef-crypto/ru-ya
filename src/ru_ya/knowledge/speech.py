@@ -75,20 +75,24 @@ def separate(
 ) -> list[Rule]:
     """Cut each rule's quotation down to the part of the passage that states it."""
     said = voices(clauses)
-    texts = {c.index: c.text for c in clauses}
+    by_index = {c.index: c for c in clauses}
     choices: dict[str, list[str]] = {}
+    pages: dict[str, list[str | None]] = {}  # where each choice begins, which may be a page later than the passage
     for rule in rules:
-        first, passage, merged = clause_index(rule), "", []
+        first, passage, merged, begins = clause_index(rule), "", [], []
         for i in range(first, first + 5):  # a rule cites up to five clauses, whose texts were joined by a space
-            if i not in texts or not rule.quote.startswith((passage + " " + texts[i]).strip()):
+            clause = by_index.get(i)
+            if clause is None or not rule.quote.startswith(f"{passage} {clause.text}".strip()):
                 break
-            passage = (passage + " " + texts[i]).strip()
+            passage = f"{passage} {clause.text}".strip()
             for who, words in said[i]:
                 if merged and merged[-1][0] == who and not _STORY.match(normalize_arabic(words) + " "):
                     merged[-1] = (who, f"{merged[-1][1]} {words}")
                 else:
                     merged.append((who, words))
+                    begins.append(clause.page_of(f"{who} {words}" if who and who in clause.text else words))
         choices[rule.rule_id] = [_DANGLING.sub("", f"{who} {words}".strip()) for who, words in merged]
+        pages[rule.rule_id] = begins
     unsure = [r for r in rules if len(choices[r.rule_id]) > 1]
     chosen: dict[str, int] = {}
     for n in range(0, len(unsure), BATCH):
@@ -107,5 +111,7 @@ def separate(
     for rule in rules:
         options = choices[rule.rule_id]
         pick = chosen.get(rule.rule_id, 0)
-        out.append(rule.model_copy(update={"quote": options[pick]}) if pick < len(options) else rule)
+        if pick < len(options):
+            rule = rule.model_copy(update={"quote": options[pick], "page": pages[rule.rule_id][pick]})
+        out.append(rule)
     return out

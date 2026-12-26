@@ -37,16 +37,16 @@ GRAVE_ONLY = (
     "They are possibilities the authors recorded, not a prediction about you or anyone you know."
 )
 AGAINST_MOOD = (
-    "This is a general meaning that names no circumstances, and your dream felt good to you. Interpreters judge a "
-    "dream by its circumstances, so take it only as background."
+    "A general meaning names no circumstances, and your dream felt good to you. Interpreters judge a dream by its "
+    "circumstances, so take an unwelcome general meaning only as background."
 )
 ONE_DREAMER = (
     "An answer the interpreter gave one person about their own circumstances. Another person with the same dream "
     "could be told something else, so this is an example and not the meaning of your dream."
 )
 NOTHING_TO_TELL = (
-    "Nothing the books say as a rule fits this dream. What is listed below is either an answer given to one "
-    "particular dreamer or a report from non-Muslim interpreters. It is there for research, not as a reading."
+    "Nothing the books say as a rule fits this dream. What is listed below are answers interpreters gave one "
+    "particular person about a similar dream. They are examples, not a reading of yours."
 )
 ABSTAIN = (
     "None of the books Ru-ya holds say anything about this dream as you described it, "
@@ -80,7 +80,7 @@ def conclude(
         nature=nature,
         adab=adab,
         narrations=[narrations()[n] for n in used],
-        strength=_strength(parse, matches, readings, store),
+        strength=_strength(parse, matches, readings, store, judged),
     )
     if shown:
         payload.overview = _overview(parse, readings, client)
@@ -111,7 +111,7 @@ def _readings(
         groups["open"] = [m for m in groups["open"] if m.met]
         if not any(groups.values()):
             continue
-        counted = {k: [m.rule for m in v if store.source(m.rule).counts] for k, v in groups.items()}
+        counted = {k: [m.rule for m in v if not store.source(m.rule).one_dreamer] for k, v in groups.items()}
         backing = counted["applies"] or counted["general"]
         out.append(
             SymbolReading(
@@ -184,6 +184,9 @@ def _agreement(rules: list[Rule]) -> str:
     return "agree" if independent_books(rules) > 1 else "single"
 
 
+_SPACED_STOP = re.compile(r"\s+([.،؛:؟])")  # a typing habit of the digital texts
+
+
 def _cite(match: Match, facts: dict, store: RuleStore, *, pleasant: bool = False) -> Citation:
     rule, book, source = match.rule, store.book(match.rule.book_id), store.source(match.rule)
     conditions = []
@@ -195,11 +198,12 @@ def _cite(match: Match, facts: dict, store: RuleStore, *, pleasant: bool = False
         )
     return Citation(
         rule_id=rule.rule_id, symbol=rule.symbol, meaning=rule.meaning, conditions=conditions,
-        polarity=rule.polarity, quote=rule.quote, quote_en=rule.quote_en,
-        machine_translated=rule.machine_translated, evidence=rule.evidence, page=rule.page,
+        polarity=rule.polarity, quote=_SPACED_STOP.sub(r"\1", rule.quote), quote_en=rule.quote_en,
+        machine_translated=rule.machine_translated, evidence=rule.evidence,
+        locator=book.locate(rule.page), edition=book.edition, url=book.link(rule.page),
         title=book.title, title_en=book.title_en, genre=book.genre, author_en=book.author_en, reliability_tier=source.tier,
         school=source.school, school_label=SCHOOLS[source.school], reported_from=source.reported_from,
-        one_dreamer=source.one_dreamer, counts=source.counts,
+        one_dreamer=source.one_dreamer,
         author_note=book.author_note, attribution_note=book.attribution_note, grave=rule.grave,
         caution=ONE_DREAMER if source.one_dreamer else AGAINST_MOOD if pleasant and rule.polarity == "bad" else None,
     )
@@ -211,14 +215,14 @@ def _unmatched(parse: DreamParse, readings: list[SymbolReading]) -> list[str]:
 
 
 def _strength(
-    parse: DreamParse, matches: list[Match], readings: list[SymbolReading], store: RuleStore
+    parse: DreamParse, matches: list[Match], readings: list[SymbolReading], store: RuleStore, judged: bool
 ) -> Strength:
     central = [s.symbol for s in parse.symbols if s.central] or [s.symbol for s in parse.symbols]
     by_symbol = {r.symbol: r for r in readings}
     specific = sum(
-        1 for s in central if s in by_symbol and any(c.counts for c in by_symbol[s].applies)
+        1 for s in central if s in by_symbol and any(not c.one_dreamer for c in by_symbol[s].applies)
     )
-    any_hit = any(c.counts for r in readings for c in (*r.applies, *r.general))
+    any_hit = any(not c.one_dreamer for r in readings for c in (*r.applies, *r.general))
     if central and specific == len(central):
         match = "strong"
     elif specific:
@@ -229,10 +233,10 @@ def _strength(
     backing = [
         m.rule for m in matches
         if m.symbol in central and m.verdict == ("applies" if specific else "general")
-        and store.source(m.rule).counts
+        and not store.source(m.rule).one_dreamer
     ]
     open_near = [m for m in matches if m.verdict == "open" and m.met and m.symbol in central]
-    if parse.degraded or not parse.facts:
+    if parse.degraded or not judged or not parse.facts:
         detail = "sparse"
     else:
         detail = "partial" if open_near else "complete"
@@ -391,9 +395,9 @@ def _told(reading: SymbolReading, *, with_general: bool) -> list[Citation]:
 
 def _leading(cites: list[Citation]) -> list[Citation]:
     out: list[Citation] = []
-    for tier in sorted({c.reliability_tier for c in cites if c.counts}):
+    for tier in sorted({c.reliability_tier for c in cites if not c.one_dreamer}):
         most = max((_met(c) for c in out), default=-1)
-        out += [c for c in cites if c.reliability_tier == tier and c.counts and _met(c) > most]
+        out += [c for c in cites if c.reliability_tier == tier and not c.one_dreamer and _met(c) > most]
     return out
 
 

@@ -12,7 +12,7 @@ from ru_ya.config import get_settings
 from ru_ya.knowledge.arabic import singular, tokens
 from ru_ya.knowledge.books import BOOKS
 from ru_ya.knowledge.rules import Rule, read_rules
-from ru_ya.knowledge.scholars import Source, source_of
+from ru_ya.knowledge.scholars import Source, from_non_muslim, source_of
 from ru_ya.knowledge.source_text import BookMeta
 from ru_ya.knowledge.translate import attach, load
 from ru_ya.knowledge.witness import assign_witnesses
@@ -82,7 +82,9 @@ def load_store(*, database: bool = True) -> RuleStore:
         return RuleStore(assign_witnesses(authentic), origin="files")
     manuals = _load_manuals(settings.database_url if database else None)
     translations = Path(settings.ruya_rules_dir) / "translations.json"
-    rules = assign_witnesses(authentic + attach(manuals.rules, load(translations)))
+    # Rules built before these reports were excluded, and uploaded books, may still hold some.
+    kept = [r for r in manuals.rules if not from_non_muslim(r)]
+    rules = assign_witnesses(authentic + attach(kept, load(translations)))
     return RuleStore(rules, manuals.books, manuals.origin, translations)
 
 

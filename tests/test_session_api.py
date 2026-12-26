@@ -62,7 +62,7 @@ def test_opposite_dreams_get_opposite_readings(store):
     assert killed["readings"][0]["applies"][0]["meaning"] == "Victory over an enemy"
     assert bitten["readings"][0]["applies"][0]["meaning"] == "Harm from an enemy"
     cited = killed["readings"][0]["applies"][0]
-    assert cited["quote"] == "ومن رأى أنه قتل حية فإنه يظفر بعدوه" and cited["page"] == "1/1"
+    assert cited["quote"] == "ومن رأى أنه قتل حية فإنه يظفر بعدوه" and cited["locator"] == "p. 1"
     assert cited["conditions"][0]["because"] == "killed a snake"
 
 
@@ -150,3 +150,11 @@ def test_sessions_are_purged_after_the_ttl():
 def test_health_says_when_there_are_no_rules():
     api = client_for(RuleStore([]), FakeLLM())
     assert api.get("/health").json()["ready"] is False
+
+
+def test_sources_are_listed_by_rank_with_what_was_read_from_each(store):
+    got = client_for(store, None).get("/api/v1/sources").json()
+    ranks = [s["rank"] for s in got["sources"]]
+    assert ranks == sorted(ranks) and got["total"] == len(RULES)
+    counts = {s["book_id"]: s["interpretations"] for s in got["sources"]}
+    assert counts["shahin"] == 3 and counts["ghannam"] == 0  # known, but nothing read from it here

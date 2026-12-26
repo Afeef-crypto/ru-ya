@@ -42,22 +42,27 @@ because no single number has been shown to be accurate.
 | 4 | Other Sunni | Ibn Shāhīn |
 | 5 | Sufi | al-Nābulsī; reports from Abū Saʿd al-Kharkūshī in any book |
 | 6 | Not verified | The manual printed under Ibn Sīrīn's name; uploaded books |
-| 7 | Non-Muslim | Artemidorus, "the Christians" and others, quoted by the authors above |
 
 The basis of each classification is in `src/ru_ya/knowledge/books.py`. The speaker is read from the Arabic
 (`knowledge/scholars.py`), so "al-Kirmānī said" inside Ibn Shāhīn is labelled as a report from al-Kirmānī. A famous
 name never raises the rank, because these books give no verified chain.
 
-Two kinds are listed but never told as the reading and never counted as support: reports from non-Muslims, and
-answers an interpreter gave one person ("a man told me he saw..., I said..."). Al-Shihāb al-ʿĀbir gave different people
-different answers for the same dream, so those are examples and not meanings.
+What these books report from non-Muslim interpreters (Artemidorus, "the Christians said" and the like) is left out, both
+when rules are built and when they are loaded. An answer an interpreter gave one person ("a man told me he saw..., I
+said...") is listed as an example, but never told as the reading or counted as support: al-Shihāb al-ʿĀbir gave different
+people different answers for the same dream.
 
-This follows [Ibn Bāz](https://binbaz.org.sa/fatwas/14507): dream books may be read but are not relied on; the
-evidences are. Every school that fits is shown, but the overview tells a lower rank only if it fits more of the
-dream than those above it. `RUYA_USE_MANUALS=false` leaves the manuals out.
+The principle is [Ibn Bāz's](https://binbaz.org.sa/fatwas/14507/%D8%AD%D9%83%D9%85-%D9%82%D8%B1%D8%A7%D8%A1%D8%A9-%D9%83%D8%AA%D8%A8-%D8%AA%D9%81%D8%B3%D9%8A%D8%B1-%D8%A7%D9%84%D8%A7%D8%AD%D9%84%D8%A7%D9%85): dream books may be read
+but are not relied on; the evidences are. The order among the manuals is this project's own judgement. Every school
+that fits is shown, but the overview tells a lower rank only if it fits more of the dream than those above it. `RUYA_USE_MANUALS=false` leaves the manuals out.
+
+Every reference names the edition, volume and page, or the verse or hadith number with a link.
+`scripts/check_citations.py` checks all of them against the downloaded editions. The `/sources` page lists every source
+with its rank, edition and number of interpretations.
 
 Ranks 1 and 2 are in `data/authentic`, written as notes and built by `scripts/build_authentic.py`, which stops
-if a quotation is not found word for word in its source. Weakly graded hadith were left out.
+if a quotation is not found word for word in its source. Weakly graded hadith were left out. The rank 2 notes quote
+editions licensed for non-commercial use, so they stay out of this public repository, and a fresh clone runs without them.
 
 ## Set up
 
@@ -84,13 +89,15 @@ A database is optional. To use one, set `DATABASE_URL`, run `python scripts/migr
 | `build_authentic.py` | Checks and builds the Qur'an, hadith and scholar rules. No model, no cost |
 | `build_rules.py` | Downloads the books and extracts rules. Resumable, with a spending limit |
 | `translate.py` | Translates the Arabic quotations into English. Resumable |
+| `check_citations.py` | Checks that every quotation is in its book, on the page cited. No model, no cost |
 | `export_rules.py` | Writes every interpretation, by school and scholar, to one table |
 | `evaluate.py` | Measures accuracy on `data/eval/dreams.json` |
 | `read_dream.py "..."` | Reads one dream and shows every rule considered |
 | `check_setup.py` | Checks rules, model and database |
 | `migrate_db.py` | Creates the two tables. Safe to repeat |
 
-Tests: `pytest`. They use a scripted model, so they are free and cover the logic, not model accuracy.
+Tests: `pytest`. They use a scripted model, so they are free and cover the logic, not model accuracy. All measured
+results are in [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md).
 
 ## Privacy
 

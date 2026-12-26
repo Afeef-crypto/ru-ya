@@ -51,3 +51,17 @@ def test_a_daily_limit_is_not_retried():
     with pytest.raises(LLMError, match="daily"):
         c.chat_json(**ASK)
     assert len(sent) == 1
+
+
+def test_a_low_balance_asks_for_fewer_tokens_instead_of_giving_up(monkeypatch):
+    monkeypatch.setattr("ru_ya.llm.client.time.sleep", lambda _: None)
+    c, sent = client("https://openrouter.ai/api/v1", 200, max_retries=2)
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content)["max_tokens"])
+        if sent[-1] > 2000:
+            return httpx.Response(402, text="You requested up to 4000 tokens, but can only afford 2000.")
+        return httpx.Response(200, json={"choices": [{"message": {"content": "{}"}}]})
+
+    c._http = httpx.Client(transport=httpx.MockTransport(handle))
+    assert c.chat_json(**ASK) == {} and sent == [4000, 2000]

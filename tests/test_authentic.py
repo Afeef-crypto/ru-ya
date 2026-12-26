@@ -6,7 +6,9 @@ import pytest
 from conftest import FakeLLM, rule
 
 from ru_ya.config import get_settings
+from ru_ya.knowledge.books import BOOKS
 from ru_ya.knowledge.hadith import adab_for, narrations
+from ru_ya.knowledge.rules import write_rules
 from ru_ya.knowledge.segment import Clause
 from ru_ya.knowledge.store import RuleStore, load_store
 from ru_ya.knowledge.tidy import tidy
@@ -52,8 +54,6 @@ def test_every_school_is_shown_but_a_lower_one_is_told_only_if_it_fits_more():
 
 
 @pytest.mark.parametrize(("quote", "school", "who"), [
-    ("وقال ارطاميدورس: من رأى النار", "non_muslim", "Artemidorus"),
-    ("وقالت النصارى من رأى في منامه النرجس نال سرورا", "non_muslim", "Christian"),
     ("وقال أبو سعيد الواعظ رؤيا النار", "sufi", "al-Kharkūshī"),
     ("وقال الكرماني من رأى نارا", "sunni", "al-Kirmānī"),
     ("ومن رأى النصارى في داره نال خيرا", "sunni", None),  # Christians seen, not quoted
@@ -84,13 +84,17 @@ def test_a_quotation_shows_the_dream_it_refers_back_to():
     assert kept.quote == "كما قال لي إنسان: رأيت أن الشمس رجعت، قلت: يعود ثوبك. … ومثله قال آخر، قلت: تتعافى."
 
 
-def test_non_muslim_reports_are_listed_last_and_never_told():
-    foreign = _match("ghannam", "met")
-    foreign.rule.quote = "وقال ارطاميدورس: من رأى اللبن"
-    out = _read(foreign, _match("nabulsi"))
-    assert out.readings[0].applies[0].school_label == "Reported from non-Muslims"
-    assert [s.rule_ids for s in out.overview] == [["nabulsi-0"]] and out.strength.match == "weak"
-    assert "non-Muslim" in _read(foreign).overview[0].text
+@pytest.mark.parametrize(("quote", "left_out"), [
+    ("وقال ارطاميدورس: من رأى النار", True),
+    ("وقالت النصارى من رأى في منامه النرجس نال سرورا", True),
+    ("وعلى رأي اليونانيين من أحرقته الصاعقة إن كان فقيرا استغنى", True),
+    ("ومن رأى النصارى في داره نال خيرا", False),  # Christians seen, not quoted
+    ("كما قال لي نصراني: رأيت أنني أكلت، قلت له: تنال رزقا", False),  # a Christian dreamer, a Muslim interpreter
+])
+def test_what_books_report_from_non_muslims_is_never_loaded(quote, left_out, tmp_path, monkeypatch):
+    write_rules(tmp_path / "ghannam.jsonl", [rule("ghannam-1", quote, "x", "good")])
+    monkeypatch.setattr(get_settings(), "ruya_rules_dir", str(tmp_path))
+    assert ("ghannam-1" in {r.rule_id for r in load_store(database=False).rules}) is not left_out
 
 
 @pytest.mark.skipif(not SCHOLARS, reason="the scholars' extracts are not in the repository")
@@ -169,3 +173,14 @@ def test_a_quotation_without_english_is_translated_once_when_shown(tmp_path):
         cite = out.readings[0].applies[0]
         assert cite.quote_en == "Drinking milk" and cite.machine_translated
     assert len(asked) == 1
+
+
+def test_a_reference_can_be_looked_up():
+    book = RuleStore([]).book
+    assert book("baghawi").locate("12/220") == "vol. 12, p. 220"
+    assert book("shihab").locate("1/149") == "p. 149"  # a book in one volume
+    assert book("uploaded").locate("7") == "p. 7"
+    assert book("quran").link(book("quran").locate("Qur'an 12:4, 12:100")) == "https://quran.com/12:4"
+    assert book("sunnah").link("Ṣaḥīḥ Muslim 2263") == "https://sunnah.com/muslim:2263"
+    assert book("nabulsi").link("1/352") is None
+    assert all(b.edition and b.author_note or b.school == "revelation" for b in BOOKS.values())

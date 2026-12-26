@@ -160,5 +160,8 @@ def test_each_voice_is_credited_with_its_own_words():
 def test_a_story_told_after_a_rule_is_not_quoted_with_it():
     text = "ومن رأى اللؤلؤ نال سرورا ومن الرؤيا المعبرة أن ابن سيرين أتاه رجل فقال: رأيت كأني أبلع اللؤلؤ"
     llm = FakeLLM(speaker={"answers": [{"item": 1, "part": "A"}]})
+    [_, later] = separate([rule("ghannam-0-a", text, "Joy", "good")] * 2, [
+        Clause(0, text, "1/1", "لؤلؤ", 0, turns=((5, "1/2"),))], llm, model="m")
+    assert later.page == "1/1"  # what is quoted starts on the first page
     [kept] = separate([rule("ghannam-0-a", text, "Joy", "good")], [Clause(0, text, "1/1", "لؤلؤ", 0)], llm, model="m")
     assert kept.quote == "ومن رأى اللؤلؤ نال سرورا"
