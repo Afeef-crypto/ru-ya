@@ -7,7 +7,7 @@ import re
 
 from ru_ya.guardrails.policy import detect_requests
 from ru_ya.ingest.normalize import normalize_arabic
-from ru_ya.knowledge.arabic import contains_term, tokens
+from ru_ya.knowledge.arabic import contains_term, find_term, tokens
 from ru_ya.knowledge.store import RuleStore
 from ru_ya.llm.client import LLMClient, LLMError
 from ru_ya.models.dream import DreamFact, DreamParse, DreamSymbol, Questionnaire
@@ -21,7 +21,8 @@ symbols: the things, beings and acts a dream manual would have an entry for, usu
 only if it is what the dream is about (flying, dying, marrying, falling). What is merely done to or by another symbol \
 (grabbing, carrying, sitting, landing) belongs in facts, not here. A person who has died in waking life is one \
 symbol: "dead person", "ميت", with who they are in the facts.
-- symbol: short lowercase singular English noun ("snake", "tooth", "flying").
+- symbol: short lowercase singular English noun ("snake", "tooth", "flying"). What a thing is made of, when stated, \
+is a symbol of its own: "a silver bowl" gives "bowl" and "silver".
 - symbol_ar: the word a classical Arabic manual would use as its entry, bare singular, no article ("حية").
 - also: up to 4 other names the manuals might list it under: synonyms, or the broader kind in English and \
 Arabic ("cobra" -> "snake", "حية"). Never a part, a container or a neighbour of it: "bed" is not a name for \
@@ -127,14 +128,19 @@ def parse_dream(
 def _validated(raw: dict, narrative: str) -> DreamParse:
     """Keep only items whose quotation really occurs in the narrative."""
     hay = _squash(narrative)
+    words = tokens(narrative)
     absent = [a.strip().lower() for a in raw.get("absent") or [] if a.strip()]
     symbols = []
     for s in raw.get("symbols") or []:
         name = s["symbol"].strip().lower()
-        if name and name not in absent and _quoted(s["quote"], hay):
+        quote = s["quote"]
+        if not _quoted(quote, hay):
+            # Models sometimes quote "tooth" where the dreamer wrote "teeth".
+            quote = find_term(words, name) or find_term(words, s["symbol_ar"])
+        if name and name not in absent and quote:
             also = [a for a in s["also"] if _one_script(a)][:4]
             arabic = s["symbol_ar"] if _one_script(s["symbol_ar"]) else ""
-            symbols.append(DreamSymbol(**{**s, "symbol": name, "symbol_ar": arabic, "also": also}))
+            symbols.append(DreamSymbol(**{**s, "symbol": name, "symbol_ar": arabic, "also": also, "quote": quote}))
     facts = [f for f in raw.get("facts") or [] if f["text"].strip() and _quoted(f["quote"], hay)]
     return DreamParse(
         symbols=symbols,

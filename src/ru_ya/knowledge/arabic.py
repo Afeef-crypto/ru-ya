@@ -62,13 +62,18 @@ def forms(token: str) -> frozenset[str]:
 
 def contains_term(text_tokens: list[str], term: str) -> bool:
     """True when every word of `term` appears consecutively, ignoring attached particles."""
+    return bool(find_term(text_tokens, term))
+
+
+def find_term(text_tokens: list[str], term: str) -> str:
+    """The words of the text that match `term`, or an empty string."""
     want = tokens(term)
     if not want:
-        return False
+        return ""
     for i in range(len(text_tokens) - len(want) + 1):
         if all(_same(text_tokens[i + j], w) for j, w in enumerate(want)):
-            return True
-    return False
+            return " ".join(text_tokens[i : i + len(want)])
+    return ""
 
 
 def _same(token: str, wanted: str) -> bool:

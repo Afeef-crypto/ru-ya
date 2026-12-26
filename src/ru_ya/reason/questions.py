@@ -25,7 +25,8 @@ MAX_CONDITIONS = 40
 _NEVER_ASKED = {"sexual", "slavery", "sectarian"}
 # Whom these books were written for. Someone who is one of these can say so in the dream or its context.
 _ANOTHER_AGE = re.compile(
-    r"\bdreamer (?:is|was|be) (?:an? |the )?(?:\w+ )?(?:slave|captive|prisoner|ruler|king|sultan|governor|caliph|vizier|prince)\b",
+    r"\bdreamer (?:is|was|be) (?:an? |the )?(?:\w+ )?(?:prisoner|ruler|king|governor|prince)\b|"
+    r"\b(?:slave|slavegirl|captive|concubine|eunuch|sultan|caliph|vizier)s?\b",
     re.IGNORECASE,
 )
 

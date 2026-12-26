@@ -16,6 +16,12 @@ def test_facts_and_symbols_must_quote_the_dreamer(store):
     assert [f.text for f in parse.facts] == ["The snake is black"]
 
 
+def test_a_quote_in_another_form_of_the_word_keeps_the_symbol(store):
+    llm = FakeLLM(dream=dream_json([("tooth", "سن", "tooth"), ("snake", "حية", "snake")]))
+    parse = parse_dream("My upper teeth fell out", questionnaire=None, store=store, client=llm)
+    assert [(s.symbol, s.quote) for s in parse.symbols] == [("tooth", "teeth")]
+
+
 def test_shortened_quotes_are_accepted_only_in_order(store):
     llm = FakeLLM(dream=dream_json(facts=[
         ("The doctor gives the dreamer medicine", "a doctor ... gave me medicine"),

@@ -138,13 +138,14 @@ def _add_english(
     missing = [c for r in readings for c in (*r.applies, *r.general, *r.open) if c.quote_en is None]
     if not missing or store.translations is None:
         return
+    wanted = {c.rule_id for c in missing}
+    rules = {m.rule.rule_id: m.rule for m in matches if m.rule.rule_id in wanted}
     if client is not None and client.enabled:
-        wanted = {c.rule_id for c in missing}
-        rules = {m.rule.rule_id: m.rule for m in matches if m.rule.rule_id in wanted}
         english.translate(client, list(rules.values()), store.translations, workers=2)
     done = english.load(store.translations)
     for c in missing:
-        if text := done.get(english.key(c.quote)):
+        # The card's quotation is tidied for display, so look up the book's own text.
+        if text := done.get(english.key(rules[c.rule_id].quote)):
             c.quote_en, c.machine_translated = text, True
 
 

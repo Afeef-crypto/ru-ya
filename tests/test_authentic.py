@@ -167,8 +167,10 @@ def test_a_quotation_without_english_is_translated_once_when_shown(tmp_path):
     store = RuleStore([], translations=tmp_path / "translations.json")
     parse = DreamParse(symbols=[DreamSymbol(symbol="milk", symbol_ar="لبن", quote="milk")],
                        facts=[DreamFact(fact_id="F1", text="milk", quote="milk")])
+    match = _match("nabulsi", "met")
+    match.rule = match.rule.model_copy(update={"quote": "شرب اللبن ."})  # shown without the stray space
     for _ in range(2):
-        out = conclude(parse=parse, matches=[_match("nabulsi", "met")], store=store, questionnaire=None,
+        out = conclude(parse=parse, matches=[match], store=store, questionnaire=None,
                        client=FakeLLM(translate=translate, overview={"sentences": []}))
         cite = out.readings[0].applies[0]
         assert cite.quote_en == "Drinking milk" and cite.machine_translated
